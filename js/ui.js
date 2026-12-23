@@ -6,6 +6,7 @@
   const db = new U.DB();
 
   let genStyle = 'trap';
+  let tuneStyle = 'pop';
   let rec = null;
   let recStart = 0;
   let recInterval = 0;
@@ -123,6 +124,7 @@
     $('#btnGenerate').addEventListener('click', openGenerate);
     $('#btnAddTrack').addEventListener('click', () => Editor.addTrack());
     $('#btnAddTrack2').addEventListener('click', () => Editor.addTrack());
+    $('#btnAddTrack3').addEventListener('click', () => Editor.addTrack());
     $('#btnSplit').addEventListener('click', () => Editor.split());
     $('#btnCut').addEventListener('click', () => Editor.cutSelected());
     $('#btnCopy').addEventListener('click', () => Editor.copySelected());
@@ -143,6 +145,29 @@
     $('#projectNameInput').addEventListener('input', (e) => {
       Editor.projectName = e.target.value.trim() || 'Sin título';
       markDirty();
+    });
+
+    // Arrastrar y soltar archivos de audio para añadir pistas
+    const dropZone = $('.workspace');
+    let dragDepth = 0;
+    dropZone.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragDepth++;
+      dropZone.classList.add('drop-active');
+    });
+    dropZone.addEventListener('dragover', (e) => e.preventDefault());
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropZone.classList.remove('drop-active');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropZone.classList.remove('drop-active');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        handleFiles(e.dataTransfer.files);
+      }
     });
   }
 
@@ -221,6 +246,66 @@
       } finally {
         btn.disabled = false;
         progress.classList.add('hidden');
+      }
+    });
+  }
+
+  /* =====================================================
+     Autotune
+     ===================================================== */
+  const TUNE_LABEL = { natural: 'Natural', pop: 'Pop', trap: 'Trap' };
+
+  function openAutotune() {
+    const { clip } = Editor.selectedClip();
+    if (!clip) {
+      U.toast('Selecciona un clip de voz o audio para afinarlo.', 'info');
+      return;
+    }
+    tuneStyle = 'pop';
+    U.$$('#tuneStyles .style-card').forEach((c) => c.classList.toggle('active', c.dataset.tune === 'pop'));
+    $('#tuneStrength').value = AutoTune.PRESETS.pop.strength;
+    openModal('#autotuneModal');
+  }
+
+  function bindAutotune() {
+    U.$$('#tuneStyles .style-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        U.$$('#tuneStyles .style-card').forEach((c) => c.classList.remove('active'));
+        card.classList.add('active');
+        tuneStyle = card.dataset.tune;
+        $('#tuneStrength').value = AutoTune.PRESETS[tuneStyle].strength;
+      });
+    });
+
+    $('#btnDoTune').addEventListener('click', async () => {
+      const { clip } = Editor.selectedClip();
+      if (!clip) {
+        U.toast('Selecciona un clip primero.', 'info');
+        closeModal('#autotuneModal');
+        return;
+      }
+      const btn = $('#btnDoTune');
+      const progress = $('#tuneProgress');
+      const text = $('#tuneProgressText');
+      btn.disabled = true;
+      progress.classList.remove('hidden');
+      try {
+        const tuned = await AutoTune.process(clip.buffer, {
+          preset: tuneStyle,
+          key: $('#tuneKey').value,
+          scale: $('#tuneScale').value,
+          strength: Number($('#tuneStrength').value),
+          onProgress: (p) => { text.textContent = `Afinando voz… ${Math.round(p * 100)}%`; },
+        });
+        Editor.replaceClipAudio(tuned, TUNE_LABEL[tuneStyle]);
+        closeModal('#autotuneModal');
+        U.toast(`Autotune ${TUNE_LABEL[tuneStyle]} aplicado. Deshaz con Ctrl+Z si quieres el original.`, 'success');
+      } catch (err) {
+        U.toast('No se pudo aplicar el autotune: ' + (err.message || err), 'error');
+      } finally {
+        btn.disabled = false;
+        progress.classList.add('hidden');
+        text.textContent = 'Afinando voz…';
       }
     });
   }
@@ -318,6 +403,7 @@
           <button class="btn" data-action="duplicate">⧉ Duplicar</button>
           <button class="btn" data-action="delete">🗑 Eliminar</button>
         </div>
+        <button class="btn" data-action="autotune">🎤 Autotune (3 estilos)</button>
         <button class="btn accent" data-action="vocal-chain">🎙 Aplicar cadena vocal</button>
       </div>`;
   }
@@ -359,6 +445,7 @@
       <div class="insp-card">
         <h3>Acciones</h3>
         <button class="btn" data-action="add-track">＋ Nueva pista</button>
+        <button class="btn" data-action="duplicate-track">⧉ Duplicar pista</button>
         <button class="btn" data-action="delete-track">🗑 Eliminar pista</button>
       </div>`;
   }
@@ -439,6 +526,8 @@
         else if (action === 'duplicate') Editor.duplicate();
         else if (action === 'delete') Editor.deleteSelected();
         else if (action === 'add-track') Editor.addTrack();
+        else if (action === 'duplicate-track') Editor.duplicateTrack();
+        else if (action === 'autotune') openAutotune();
         else if (action === 'delete-track') Editor.removeTrack(Editor.selected.trackId);
         else if (action === 'vocal-chain') {
           Editor.applyPreset('voz');
@@ -949,6 +1038,7 @@
     bindTransport();
     bindToolbar();
     bindGenerator();
+    bindAutotune();
     bindExport();
     bindAuth();
     bindPremium();

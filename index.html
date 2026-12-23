@@ -81,6 +81,7 @@
           <div class="ruler-spacer"></div>
           <div id="trackList" class="track-list"></div>
         </div>
+        <button id="btnAddTrack3" class="track-add-btn">＋ Añadir pista de audio</button>
       </aside>
 
       <section class="timeline-panel">
@@ -289,11 +290,43 @@
     </div>
   </div>
 
+  <!-- ================= AUTOTUNE MODAL ================= -->
+  <div class="modal-backdrop hidden" id="autotuneModal">
+    <div class="modal gen-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Autotune</h2>
+      <p class="muted">Afina el clip seleccionado. Se aplica de forma no destructiva: puedes deshacerlo con Ctrl+Z.</p>
+      <div class="style-grid tune-grid" id="tuneStyles">
+        <button class="style-card" data-tune="natural"><span class="emoji">🌿</span><b>Natural</b><small>Corrección suave y orgánica</small></button>
+        <button class="style-card active" data-tune="pop"><span class="emoji">🎤</span><b>Pop</b><small>Voz definida y moderna</small></button>
+        <button class="style-card" data-tune="trap"><span class="emoji">🔥</span><b>Trap</b><small>Efecto duro y rápido</small></button>
+      </div>
+      <div class="gen-options">
+        <label>Tonalidad
+          <select id="tuneKey">
+            <option>A</option><option>A#</option><option>B</option><option>C</option><option>C#</option><option>D</option><option>D#</option><option>E</option><option>F</option><option>F#</option><option>G</option><option>G#</option>
+          </select>
+        </label>
+        <label>Escala
+          <select id="tuneScale">
+            <option value="minor">Menor</option>
+            <option value="major">Mayor</option>
+            <option value="chromatic">Cromática</option>
+          </select>
+        </label>
+        <label>Intensidad<input id="tuneStrength" type="range" min="0.3" max="1" step="0.05" value="0.95" /></label>
+      </div>
+      <div class="gen-progress hidden" id="tuneProgress"><div class="spinner"></div><span id="tuneProgressText">Afinando voz…</span></div>
+      <button class="btn accent wide" id="btnDoTune">🎤 Aplicar Autotune</button>
+    </div>
+  </div>
+
   <input type="file" id="fileInput" accept="audio/*" multiple hidden />
 
   <script src="js/util.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/generator.js"></script>
+  <script src="js/autotune.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/editor.js"></script>
   <script src="js/ui.js"></script>

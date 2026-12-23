@@ -16,6 +16,10 @@ profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin 
 - **Grabar voz** con el micrófono y colocarla en la línea de tiempo donde está el cursor.
 - **Edición por clip**: mover, recortar por ambos extremos, dividir en el cursor, **cortar/copiar/pegar entre pistas**
   (Ctrl+X / Ctrl+C / Ctrl+V), duplicar, eliminar, ganancia, fundidos de entrada/salida y renombrar.
+- **Autotune con 3 estilos** (Natural, Pop y Trap): detecta el tono, lo ajusta a la tonalidad y escala elegidas
+  y permite regular la intensidad. Se aplica al clip y se puede deshacer.
+- **Pistas ilimitadas**: sube varios audios a la vez, arrástralos y suéltalos en el editor, crea pistas vacías
+  o duplica una pista completa con sus clips.
 - **Reparto en 3 líneas**: divide un clip (música o voz) en 3 partes iguales y las coloca en 3 pistas consecutivas,
   manteniendo el orden temporal para editar cada tramo por separado.
 - **Mezcla profesional**: volumen y paneo por pista, M/S, ecualizador de 3 bandas, compresor, saturación,
@@ -79,6 +83,7 @@ css/style.css     Tema visual oscuro
 js/util.js        Utilidades: WAV, peaks, hash, IndexedDB, toasts
 js/auth.js        Registro / inicio de sesión local
 js/generator.js   Motor generativo de bases (Web Audio)
+js/autotune.js    Afinación de voz (detección de tono + pitch shift)
 js/engine.js      Reproducción, mezcla, exportación y grabación
 js/editor.js      Estado del proyecto, lienzo, clips y edición
 js/ui.js          Conexión de la interfaz con el editor

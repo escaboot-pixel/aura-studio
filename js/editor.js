@@ -792,8 +792,42 @@ window.Editor = (() => {
     U.toast(`Clip repartido en ${count} líneas. Funciona igual con voz o música.`, 'success');
   }
 
-  function setClipProp(key, value) {
+  function replaceClipAudio(buffer, label = '') {
     const { clip } = selectedClip();
+    if (!clip) return;
+    pushUndo();
+    clip.buffer = buffer;
+    clip.peaks = U.computePeaks(buffer);
+    clip.offset = Math.min(clip.offset, Math.max(0, buffer.duration - 0.05));
+    clip.duration = Math.min(clip.duration, buffer.duration - clip.offset);
+    if (label) clip.name = clip.name.replace(/ · Autotune.*$/, '') + ` · Autotune ${label}`;
+    render();
+    onChange();
+  }
+
+  function duplicateTrack() {
+    const track = getTrack(E.selected.trackId);
+    if (!track) {
+      U.toast('Selecciona una pista para duplicar.', 'info');
+      return;
+    }
+    pushUndo();
+    const copy = {
+      ...track,
+      id: U.uid('trk'),
+      name: `${track.name} copia`,
+      fx: { ...track.fx },
+      clips: track.clips.map((c) => ({ ...c, id: U.uid('clip') })),
+    };
+    const index = E.tracks.indexOf(track);
+    E.tracks.splice(index + 1, 0, copy);
+    select(copy.id, null);
+    render();
+    onChange();
+    U.toast('Pista duplicada.', 'success', 1600);
+  }
+
+  function setClipProp(key, value) {    const { clip } = selectedClip();
     if (!clip) return;
     if (key === 'name') clip.name = String(value);
     else clip[key] = Number(value);
@@ -1046,6 +1080,7 @@ window.Editor = (() => {
     select, selectedClip, getTrack, projectEnd, timelineDuration, setPlayhead,
     split, duplicate, deleteSelected, setClipProp, setTrackProp, setTrackFx,
     cutSelected, copySelected, pasteClip, distributeInLines,
+    replaceClipAudio, duplicateTrack,
     applyPreset, zoom, undo, redo, serialize, loadProject, updatePlayheadVisual: updatePlayheadEl,
     LANE_H, COLORS,
   });
