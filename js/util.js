@@ -43,43 +43,107 @@ window.U = (() => {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
   }
 
-  function audioBufferToWav(buffer) {
+  function audioBufferToWav(buffer, bitDepth = 16) {
+    bitDepth = [16, 24, 32].includes(Number(bitDepth)) ? Number(bitDepth) : 16;
     const numCh = buffer.numberOfChannels;
     const sr = buffer.sampleRate;
     const len = buffer.length;
-    const bytesPerSample = 2;
+    const bytesPerSample = bitDepth === 16 ? 2 : bitDepth === 24 ? 3 : 4;
     const blockAlign = numCh * bytesPerSample;
     const dataSize = len * blockAlign;
-    const ab = new ArrayBuffer(44 + dataSize);
+    const isFloat = bitDepth === 32;
+    const headerSize = isFloat ? 58 : 44;
+    const ab = new ArrayBuffer(headerSize + dataSize);
     const view = new DataView(ab);
 
-    writeString(view, 0, 'RIFF');
-    view.setUint32(4, 36 + dataSize, true);
-    writeString(view, 8, 'WAVE');
-    writeString(view, 12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, numCh, true);
-    view.setUint32(24, sr, true);
-    view.setUint32(28, sr * blockAlign, true);
-    view.setUint16(32, blockAlign, true);
-    view.setUint16(34, 16, true);
-    writeString(view, 36, 'data');
-    view.setUint32(40, dataSize, true);
+    if (isFloat) {
+      // WAV IEEE float: fmt de 18 bytes + chunk fact (cabecera estándar de 58 bytes)
+      writeString(view, 0, 'RIFF');
+      view.setUint32(4, 50 + dataSize, true);
+      writeString(view, 8, 'WAVE');
+      writeString(view, 12, 'fmt ');
+      view.setUint32(16, 18, true);
+      view.setUint16(20, 3, true);
+      view.setUint16(22, numCh, true);
+      view.setUint32(24, sr, true);
+      view.setUint32(28, sr * blockAlign, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, 32, true);
+      view.setUint16(36, 0, true);
+      writeString(view, 38, 'fact');
+      view.setUint32(42, 4, true);
+      view.setUint32(46, len, true);
+      writeString(view, 50, 'data');
+      view.setUint32(54, dataSize, true);
+    } else {
+      writeString(view, 0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeString(view, 8, 'WAVE');
+      writeString(view, 12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numCh, true);
+      view.setUint32(24, sr, true);
+      view.setUint32(28, sr * blockAlign, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitDepth, true);
+      writeString(view, 36, 'data');
+      view.setUint32(40, dataSize, true);
+    }
 
     const channels = [];
     for (let c = 0; c < numCh; c++) channels.push(buffer.getChannelData(c));
 
-    let offset = 44;
+    let offset = headerSize;
     for (let i = 0; i < len; i++) {
       for (let c = 0; c < numCh; c++) {
-        let s = channels[c][i];
-        s = Math.max(-1, Math.min(1, s));
-        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-        offset += 2;
+        const raw = channels[c][i];
+        if (isFloat) {
+          // 32-bit float: sin recorte, conserva la señal tal cual
+          view.setFloat32(offset, raw, true);
+          offset += 4;
+          continue;
+        }
+        const s = Math.max(-1, Math.min(1, raw));
+        if (bitDepth === 16) {
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+          offset += 2;
+        } else {
+          let v = Math.round(s < 0 ? s * 0x800000 : s * 0x7fffff);
+          if (v < 0) v += 0x1000000;
+          view.setUint8(offset, v & 0xff);
+          view.setUint8(offset + 1, (v >> 8) & 0xff);
+          view.setUint8(offset + 2, (v >> 16) & 0xff);
+          offset += 3;
+        }
       }
     }
     return ab;
+  }
+
+  /* ------------------- Base64 / tamaño ------------------- */
+  function bytesToB64(bytes) {
+    let out = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(out);
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }
 
   /* ------------------- Waveform peaks ------------------- */
@@ -141,10 +205,13 @@ window.U = (() => {
       box = document.createElement('div');
       box.id = 'toastBox';
       box.className = 'toast-box';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
       document.body.appendChild(box);
     }
     const t = document.createElement('div');
     t.className = `toast ${type}`;
+    t.setAttribute('role', type === 'error' ? 'alert' : 'status');
     t.textContent = msg;
     box.appendChild(t);
     setTimeout(() => {
@@ -183,7 +250,10 @@ window.U = (() => {
         const store = tx.objectStore(this.store);
         let result;
         try { result = fn(store); } catch (e) { reject(e); return; }
-        tx.oncomplete = () => resolve(result && result.result !== undefined ? result.result : result);
+        // Si fn devolvió un IDBRequest (get/put/delete), resolvemos con su resultado real
+        // (undefined si la clave no existe) en lugar de devolver el propio request.
+        const isReq = result && typeof result === 'object' && 'readyState' in result;
+        tx.oncomplete = () => resolve(isReq ? result.result : result);
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       });
@@ -198,5 +268,6 @@ window.U = (() => {
   return {
     $, $$, uid, clamp, fmtTime, fmtClock, fmtDate, esc, noteFreq, NOTE,
     writeString, audioBufferToWav, computePeaks, sha256, download, toast, DB,
+    bytesToB64, b64ToBytes, fmtBytes,
   };
 })();

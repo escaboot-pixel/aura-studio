@@ -6,10 +6,15 @@ window.Auth = (() => {
   const SKEY = 'aura_session_v1';
   const GKEY = 'aura_guest_usage_v1';
   const PEPPER = '::aura-studio';
-  const SUPER = { username: 'admin', password: '@Pro.2026***', name: 'Super Administrador', email: 'admin@aura.local' };
+  // La cuenta de super administrador es solo para la demo local.
+  // No se guarda la contraseña en claro: solo el SHA-256 de (clave + PEPPER).
+  // Al ser una app 100 % cliente esto NO es seguridad real; para producción hace falta un backend.
+  const SUPER = { username: 'admin', hash: 'a3501dc0dac34405861a21decb565773691c870e41d2bc24f528083ff12eb728', name: 'Super Administrador', email: 'admin@aura.local' };
   const FREE_LIMIT = 3;
   const PREMIUM_DAYS = 365;
   const DAY = 86400000;
+  const SESSION_DAYS = 7;
+  const MIN_PASS = 8;
 
   let currentEmail = null;
 
@@ -85,11 +90,30 @@ window.Auth = (() => {
   function setSession(email) {
     localStorage.removeItem(SKEY);
     sessionStorage.removeItem(SKEY);
-    localStorage.setItem(SKEY, email);
+    localStorage.setItem(SKEY, JSON.stringify({ email, exp: Date.now() + SESSION_DAYS * DAY }));
+  }
+
+  function readSession() {
+    const raw = localStorage.getItem(SKEY);
+    if (raw) {
+      try {
+        const s = JSON.parse(raw);
+        if (s && s.email) {
+          if (!s.exp || s.exp > Date.now()) return s.email;
+          localStorage.removeItem(SKEY);
+          return null;
+        }
+      } catch { /* sesión antigua en texto plano */ }
+      // Compatibilidad con sesiones guardadas antes de caducar (texto plano)
+      const email = raw;
+      setSession(email);
+      return email;
+    }
+    return sessionStorage.getItem(SKEY) || null;
   }
 
   function restore() {
-    const email = localStorage.getItem(SKEY) || sessionStorage.getItem(SKEY) || null;
+    const email = readSession();
     if (!email) {
       currentEmail = null;
       return null;
@@ -98,7 +122,7 @@ window.Auth = (() => {
     // Sesión antigua del super admin "admn"
     if (!target && email === 'admn@aura.local') {
       target = users().find((u) => u.username === 'admin');
-      if (target) localStorage.setItem(SKEY, target.email);
+      if (target) setSession(target.email);
     }
     currentEmail = target ? target.email : null;
     return target ? normalize(target) : null;
@@ -109,7 +133,7 @@ window.Auth = (() => {
     email = (email || '').trim().toLowerCase();
     if (!name) throw new Error('Escribe tu nombre.');
     if (!EMAIL_RE.test(email)) throw new Error('El email no es válido.');
-    if (!pass || pass.length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres.');
+    if (!pass || pass.length < MIN_PASS) throw new Error(`La contraseña debe tener al menos ${MIN_PASS} caracteres.`);
     const list = migrate();
     if (list.some((u) => u.email === email)) throw new Error('Ya existe una cuenta con ese email.');
 
@@ -138,16 +162,18 @@ window.Auth = (() => {
 
     // ---- Cuenta de super administrador (usuario: admin) ----
     if (identifier.toLowerCase() === SUPER.username) {
-      if (pass !== SUPER.password) throw new Error('Contraseña incorrecta.');
+      const hash = await U.sha256((pass || '') + PEPPER);
       const list = migrate();
       let user = list.find((u) => u.username === SUPER.username);
+      const valid = hash === SUPER.hash || (!!user && user.pass === hash);
+      if (!valid) throw new Error('Contraseña incorrecta.');
       if (!user) {
         user = {
           id: U.uid('usr'),
           name: SUPER.name,
           email: SUPER.email,
           username: SUPER.username,
-          pass: await U.sha256(pass + PEPPER),
+          pass: hash,
           created: Date.now(),
           role: 'superadmin',
           plan: 'premium',
@@ -161,6 +187,7 @@ window.Auth = (() => {
         user.role = 'superadmin';
         user.plan = 'premium';
         user.premiumUntil = null;
+        user.pass = hash;
       }
       saveUsers(list);
       currentEmail = user.email;
@@ -350,6 +377,7 @@ window.Auth = (() => {
   return {
     FREE_LIMIT,
     PREMIUM_DAYS,
+    MIN_PASS,
     get current() { return current(); },
     todayKey, isPremium, isAdmin, isSuperAdmin,
     register, login, logout, restore,

@@ -7,22 +7,63 @@
 
   let genStyle = 'trap';
   let tuneStyle = 'pop';
+  let tuneBusy = false;
   let rec = null;
   let recStart = 0;
   let recInterval = 0;
   let exportBusy = false;
+  let filesBusy = false;
+  let dirty = false;
+  let editVersion = 0;
+  let saving = false;
+  let saveRequested = false;
+  let autosaveTimer = 0;
+  let meterRaf = 0;
+  let persisted = false;
 
   /* =====================================================
-     Modales
+     Modales (foco, Escape y trampa de tabulación)
      ===================================================== */
+  function focusables(root) {
+    return Array.from(root.querySelectorAll(
+      'button:not([disabled]), [href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter((el) => el.offsetParent !== null && !el.classList.contains('hidden'));
+  }
+
   function openModal(sel) {
     const m = typeof sel === 'string' ? $(sel) : sel;
-    if (m) m.classList.remove('hidden');
+    if (!m || !m.classList.contains('hidden')) return;
+    m._prevFocus = document.activeElement;
+    m.classList.remove('hidden');
+    const modal = m.querySelector('.modal');
+    if (!modal) return;
+    if (!modal.hasAttribute('tabindex')) modal.setAttribute('tabindex', '-1');
+    const first = focusables(m).find((el) => !el.classList.contains('modal-close'));
+    (first || modal).focus({ preventScroll: true });
   }
+
   function closeModal(sel) {
     const m = typeof sel === 'string' ? $(sel) : sel;
-    if (m) m.classList.add('hidden');
+    if (!m || m.classList.contains('hidden')) return;
+    m.classList.add('hidden');
+    const prev = m._prevFocus;
+    m._prevFocus = null;
+    if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+      try { prev.focus({ preventScroll: true }); } catch { /* noop */ }
+    }
   }
+
+  function topModal() {
+    const open = U.$$('.modal-backdrop:not(.hidden)');
+    return open.length ? open[open.length - 1] : null;
+  }
+
+  function requestCloseModal(m) {
+    if (!m) return;
+    if (m.id === 'autotuneModal' && tuneBusy) AutoTune.cancel();
+    closeModal(m);
+  }
+
   function bindModals() {
     U.$$('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('pointerdown', (e) => {
@@ -31,22 +72,38 @@
           stopRecording();
           return;
         }
-        backdrop.classList.add('hidden');
+        requestCloseModal(backdrop);
       });
       backdrop.querySelectorAll('[data-close]').forEach((btn) => {
-        btn.addEventListener('click', () => backdrop.classList.add('hidden'));
+        btn.addEventListener('click', () => requestCloseModal(backdrop));
       });
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      const open = U.$$('.modal-backdrop:not(.hidden)');
-      if (!open.length) return;
-      const top = open[open.length - 1];
-      if (top.id === 'recordModal' && rec) {
-        stopRecording();
+      const top = topModal();
+      if (!top) return;
+      if (e.key === 'Escape') {
+        if (top.id === 'recordModal' && rec) {
+          stopRecording();
+          return;
+        }
+        e.preventDefault();
+        requestCloseModal(top);
         return;
       }
-      top.classList.add('hidden');
+      if (e.key === 'Tab') {
+        const f = focusables(top);
+        if (!f.length) { e.preventDefault(); return; }
+        const first = f[0];
+        const last = f[f.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !top.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || !top.contains(active))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
   }
 
@@ -57,8 +114,19 @@
     return Editor.tracks.some((t) => t.clips.length > 0);
   }
 
+  function fmtBars(pos) {
+    const beat = 60 / (Number(Editor.bpm) || 120);
+    const total = Math.max(0, pos) / beat;
+    const bar = Math.floor(total / 4) + 1;
+    const b = Math.floor(total % 4) + 1;
+    const sixth = Math.floor((total % 1) * 4) + 1;
+    return `${String(bar).padStart(3, '0')}.${b}.${sixth}`;
+  }
+
   function updateTimecode(pos) {
     $('#timecode').textContent = U.fmtTime(pos);
+    const bb = $('#barBeat');
+    if (bb) bb.textContent = fmtBars(pos);
   }
 
   function updateStatus() {
@@ -68,30 +136,76 @@
     if (nameInput && document.activeElement !== nameInput) nameInput.value = Editor.projectName;
   }
 
-  function markDirty() {
+  function setSaveState(text, kind) {
     const s = $('#saveState');
-    s.textContent = 'sin guardar';
-    s.classList.remove('saved');
+    if (!s) return;
+    s.textContent = text;
+    s.classList.remove('saved', 'error');
+    if (kind) s.classList.add(kind);
+  }
+
+  function markDirty() {
+    editVersion++;
+    dirty = true;
+    setSaveState('sin guardar');
+    scheduleAutosave();
+  }
+
+  /* =====================================================
+     Vúmetros
+     ===================================================== */
+  function startMeters() {
+    cancelAnimationFrame(meterRaf);
+    const step = () => {
+      if (!Engine.isPlaying()) { stopMeters(); return; }
+      const lv = Engine.getLevels();
+      if (lv) {
+        const m = $('#masterMeterFill');
+        if (m) m.style.height = `${Math.round(lv.master * 100)}%`;
+        Editor.tracks.forEach((t) => {
+          const el = document.querySelector(`[data-meter="${t.id}"]`);
+          if (el) el.style.width = `${Math.round((lv.tracks[t.id] || 0) * 100)}%`;
+        });
+      }
+      meterRaf = requestAnimationFrame(step);
+    };
+    meterRaf = requestAnimationFrame(step);
+  }
+
+  function stopMeters() {
+    cancelAnimationFrame(meterRaf);
+    meterRaf = 0;
+    const m = $('#masterMeterFill');
+    if (m) m.style.height = '0%';
+    document.querySelectorAll('[data-meter]').forEach((el) => { el.style.width = '0%'; });
   }
 
   /* =====================================================
      Transporte
      ===================================================== */
+  function setPlayButton(active) {
+    const btn = $('#btnPlay');
+    if (!btn) return;
+    btn.classList.toggle('active', active);
+    btn.textContent = active ? '❚❚' : '▶';
+    btn.setAttribute('aria-label', active ? 'Pausar' : 'Reproducir');
+  }
+
   function togglePlay() {
     if (Engine.isPlaying()) {
       Engine.stop();
       return;
     }
     if (!hasAudio()) {
-      U.toast('Sube una pista o genera una base con IA para reproducir.', 'info');
+      U.toast('Sube una pista o genera una base para reproducir.', 'info');
       return;
     }
     if (Editor.playhead >= Editor.projectEnd() - 0.01) Editor.setPlayhead(0);
     try {
       Engine.play(Editor);
       if (Engine.isPlaying()) {
-        $('#btnPlay').classList.add('active');
-        $('#btnPlay').textContent = '❚❚';
+        setPlayButton(true);
+        startMeters();
       }
     } catch (err) {
       U.toast(err.message || 'No se pudo reproducir.', 'error');
@@ -106,21 +220,54 @@
     $('#btnRecordTop').addEventListener('click', toggleRecord);
     $('#btnStopRecord').addEventListener('click', () => stopRecording());
 
-    $('#bpmInput').addEventListener('input', (e) => {
-      Editor.bpm = U.clamp(Number(e.target.value) || 120, 40, 220);
-      Editor.redraw();
+    const loopBtn = $('#btnLoop');
+    loopBtn.addEventListener('click', () => {
+      Editor.loop = !Editor.loop;
+      loopBtn.classList.toggle('on', Editor.loop);
+      loopBtn.setAttribute('aria-pressed', String(Editor.loop));
+      U.toast(Editor.loop ? 'Bucle activado: el proyecto se repetirá.' : 'Bucle desactivado.', 'info', 1600);
     });
+    const metroBtn = $('#btnMetronome');
+    metroBtn.addEventListener('click', () => {
+      Editor.metronome = !Editor.metronome;
+      metroBtn.classList.toggle('on', Editor.metronome);
+      metroBtn.setAttribute('aria-pressed', String(Editor.metronome));
+      U.toast(Editor.metronome ? 'Metrónomo activado (suena al reproducir).' : 'Metrónomo desactivado.', 'info', 1600);
+    });
+
+    $('#bpmInput').addEventListener('input', (e) => {
+      const raw = Number(e.target.value);
+      Editor.bpm = U.clamp(Number.isFinite(raw) && raw > 0 ? raw : 120, 40, 220);
+      Editor.redraw();
+      updateTimecode(Editor.playhead);
+      markDirty();
+    });
+    $('#bpmInput').addEventListener('blur', (e) => { e.target.value = Editor.bpm; });
+
     $('#masterVol').addEventListener('input', (e) => {
       Editor.masterVolume = Number(e.target.value);
+      Engine.updateMaster(Editor.masterVolume);
+      markDirty();
     });
   }
 
   /* =====================================================
      Toolbar
      ===================================================== */
+  function closeInspectorSheet() {
+    const insp = $('#inspector');
+    if (insp) insp.classList.remove('open');
+    const b = $('#btnInspector');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
+
   function bindToolbar() {
     $('#btnUpload').addEventListener('click', () => $('#fileInput').click());
-    $('#fileInput').addEventListener('change', (e) => handleFiles(e.target.files));
+    $('#fileInput').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      handleFiles(files);
+    });
     $('#btnGenerate').addEventListener('click', openGenerate);
     $('#btnAddTrack').addEventListener('click', () => Editor.addTrack());
     $('#btnAddTrack2').addEventListener('click', () => Editor.addTrack());
@@ -137,10 +284,26 @@
     $('#btnZoomIn').addEventListener('click', () => Editor.zoom(1.2));
     $('#btnZoomOut').addEventListener('click', () => Editor.zoom(1 / 1.2));
     $('#snapChk').addEventListener('change', (e) => { Editor.snapping = e.target.checked; });
+    $('#snapGrid').addEventListener('change', (e) => { Editor.snapBeats = Number(e.target.value) || 0.25; });
     $('#btnExport').addEventListener('click', openExport);
-    $('#btnSave').addEventListener('click', saveProject);
+    $('#btnSave').addEventListener('click', () => saveProject(false));
+    $('#btnNew').addEventListener('click', newProjectFlow);
     $('#btnOpen').addEventListener('click', openProjects);
     $('#btnAccount').addEventListener('click', onAccountClick);
+
+    // Botones del estado vacío
+    const ehUpload = $('#ehUpload');
+    if (ehUpload) ehUpload.addEventListener('click', () => $('#fileInput').click());
+    const ehGenerate = $('#ehGenerate');
+    if (ehGenerate) ehGenerate.addEventListener('click', openGenerate);
+
+    // Inspector como hoja inferior en pantallas pequeñas
+    $('#btnInspector').addEventListener('click', () => {
+      const insp = $('#inspector');
+      const open = insp.classList.toggle('open');
+      $('#btnInspector').setAttribute('aria-expanded', String(open));
+    });
+    $('#btnInspectorClose').addEventListener('click', closeInspectorSheet);
 
     $('#projectNameInput').addEventListener('input', (e) => {
       Editor.projectName = e.target.value.trim() || 'Sin título';
@@ -166,7 +329,7 @@
       dragDepth = 0;
       dropZone.classList.remove('drop-active');
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-        handleFiles(e.dataTransfer.files);
+        handleFiles(Array.from(e.dataTransfer.files));
       }
     });
   }
@@ -176,25 +339,35 @@
      ===================================================== */
   async function handleFiles(files) {
     if (!files || !files.length) return;
-    let ok = 0;
-    for (const file of Array.from(files)) {
-      try {
-        const data = await file.arrayBuffer();
-        const buffer = await Engine.decode(data);
-        const name = file.name.replace(/\.[^.]+$/, '');
-        const track = Editor.addTrack({ name });
-        Editor.addClip(track.id, Editor.makeClip(buffer, { name: file.name }));
-        ok++;
-      } catch (err) {
-        U.toast(`No se pudo cargar ${file.name}: ${err.message || 'formato no soportado'}`, 'error');
-      }
+    if (filesBusy) {
+      U.toast('Espera a que terminen de cargar los archivos actuales.', 'info');
+      return;
     }
-    if (ok) U.toast(`${ok} pista${ok === 1 ? '' : 's'} cargada${ok === 1 ? '' : 's'}.`, 'success');
-    $('#fileInput').value = '';
+    filesBusy = true;
+    const list = Array.from(files);
+    let ok = 0;
+    if (list.length > 1) U.toast(`Cargando ${list.length} archivos…`, 'info', 1800);
+    try {
+      for (const file of list) {
+        try {
+          const data = await file.arrayBuffer();
+          const buffer = await Engine.decode(data);
+          const name = file.name.replace(/\.[^.]+$/, '');
+          const track = Editor.addTrack({ name });
+          Editor.addClip(track.id, Editor.makeClip(buffer, { name: file.name }));
+          ok++;
+        } catch (err) {
+          U.toast(`No se pudo cargar ${file.name}: ${err.message || 'formato no soportado'}`, 'error', 4200);
+        }
+      }
+      if (ok) U.toast(`${ok} pista${ok === 1 ? '' : 's'} cargada${ok === 1 ? '' : 's'}.`, 'success');
+    } finally {
+      filesBusy = false;
+    }
   }
 
   /* =====================================================
-     Generador IA
+     Generador de bases
      ===================================================== */
   const STYLE_LABEL = { trap: 'Trap', reggaeton: 'Reggaetón', romantica: 'Romántica' };
   const STYLE_BPM = { trap: 140, reggaeton: 96, romantica: 78 };
@@ -213,8 +386,9 @@
   function bindGenerator() {
     U.$$('#styleGrid .style-card').forEach((card) => {
       card.addEventListener('click', () => {
-        U.$$('#styleGrid .style-card').forEach((c) => c.classList.remove('active'));
+        U.$$('#styleGrid .style-card').forEach((c) => { c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); });
         card.classList.add('active');
+        card.setAttribute('aria-pressed', 'true');
         genStyle = card.dataset.style;
         $('#genBpm').value = STYLE_BPM[genStyle];
       });
@@ -223,9 +397,10 @@
     $('#btnDoGenerate').addEventListener('click', async () => {
       const btn = $('#btnDoGenerate');
       const progress = $('#genProgress');
+      const bpmRaw = Number($('#genBpm').value);
       const opts = {
         style: genStyle,
-        bpm: Number($('#genBpm').value) || STYLE_BPM[genStyle],
+        bpm: Number.isFinite(bpmRaw) && bpmRaw > 0 ? U.clamp(bpmRaw, 40, 220) : STYLE_BPM[genStyle],
         bars: Number($('#genBars').value) || 8,
         key: $('#genKey').value,
       };
@@ -233,9 +408,11 @@
       progress.classList.remove('hidden');
       try {
         const buffer = await Generator.generate(opts);
-        const track = Editor.addTrack({ name: `IA · ${STYLE_LABEL[genStyle]}` });
+        const loopDur = opts.bars * 4 * 60 / opts.bpm;
+        const track = Editor.addTrack({ name: `Base · ${STYLE_LABEL[genStyle]}` });
         Editor.addClip(track.id, Editor.makeClip(buffer, {
           name: `${STYLE_LABEL[genStyle]} ${opts.bpm} BPM · ${opts.key}`,
+          duration: Math.min(loopDur, buffer.duration),
         }));
         Auth.registerGeneration();
         onAuth();
@@ -262,7 +439,11 @@
       return;
     }
     tuneStyle = 'pop';
-    U.$$('#tuneStyles .style-card').forEach((c) => c.classList.toggle('active', c.dataset.tune === 'pop'));
+    U.$$('#tuneStyles .style-card').forEach((c) => {
+      const on = c.dataset.tune === 'pop';
+      c.classList.toggle('active', on);
+      c.setAttribute('aria-pressed', String(on));
+    });
     $('#tuneStrength').value = AutoTune.PRESETS.pop.strength;
     openModal('#autotuneModal');
   }
@@ -270,12 +451,15 @@
   function bindAutotune() {
     U.$$('#tuneStyles .style-card').forEach((card) => {
       card.addEventListener('click', () => {
-        U.$$('#tuneStyles .style-card').forEach((c) => c.classList.remove('active'));
+        U.$$('#tuneStyles .style-card').forEach((c) => { c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); });
         card.classList.add('active');
+        card.setAttribute('aria-pressed', 'true');
         tuneStyle = card.dataset.tune;
         $('#tuneStrength').value = AutoTune.PRESETS[tuneStyle].strength;
       });
     });
+
+    $('#btnCancelTune').addEventListener('click', () => AutoTune.cancel());
 
     $('#btnDoTune').addEventListener('click', async () => {
       const { clip } = Editor.selectedClip();
@@ -288,7 +472,9 @@
       const progress = $('#tuneProgress');
       const text = $('#tuneProgressText');
       btn.disabled = true;
+      tuneBusy = true;
       progress.classList.remove('hidden');
+      text.textContent = 'Afinando voz…';
       try {
         const tuned = await AutoTune.process(clip.buffer, {
           preset: tuneStyle,
@@ -301,8 +487,13 @@
         closeModal('#autotuneModal');
         U.toast(`Autotune ${TUNE_LABEL[tuneStyle]} aplicado. Deshaz con Ctrl+Z si quieres el original.`, 'success');
       } catch (err) {
-        U.toast('No se pudo aplicar el autotune: ' + (err.message || err), 'error');
+        if (/cancelado/i.test((err && err.message) || '')) {
+          U.toast('Autotune cancelado.', 'info');
+        } else {
+          U.toast('No se pudo aplicar el autotune: ' + ((err && err.message) || err), 'error');
+        }
       } finally {
+        tuneBusy = false;
         btn.disabled = false;
         progress.classList.add('hidden');
         text.textContent = 'Afinando voz…';
@@ -324,8 +515,7 @@
       if (hasAudio() && !Engine.isPlaying()) {
         try {
           Engine.play(Editor);
-          $('#btnPlay').classList.add('active');
-          $('#btnPlay').textContent = '❚❚';
+          if (Engine.isPlaying()) { setPlayButton(true); startMeters(); }
         } catch { /* noop */ }
       }
       $('#btnRecord').classList.add('recording');
@@ -366,13 +556,13 @@
   }
 
   /* =====================================================
-     Inspectores
+     Inspector
      ===================================================== */
   function sliderRow(label, attr, key, min, max, step, value, display) {
     return `
       <div class="slider-row">
         <div class="sl-head"><span>${label}</span><b data-val="${key}">${display}</b></div>
-        <input type="range" ${attr}="${key}" min="${min}" max="${max}" step="${step}" value="${value}" />
+        <input type="range" ${attr}="${key}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${label}" />
       </div>`;
   }
 
@@ -388,7 +578,7 @@
     return `
       <div class="insp-card">
         <h3>Clip</h3>
-        <div class="insp-title"><span class="swatch" style="background:${track.color}"></span><b>${U.esc(clip.name)}</b></div>
+        <div class="insp-title"><span class="swatch" style="background:${U.esc(track.color)}"></span><b>${U.esc(clip.name)}</b></div>
         <div class="insp-sub">Pista: ${U.esc(track.name)} · Fuente: ${U.fmtTime(clip.buffer.duration)}</div>
         <label class="field">Nombre<input type="text" data-clip="name" value="${U.esc(clip.name)}" /></label>
         <div class="field-row">
@@ -414,7 +604,7 @@
     return `
       <div class="insp-card">
         <h3>Pista</h3>
-        <div class="insp-title"><span class="swatch" style="background:${track.color}"></span><b>${U.esc(track.name)}</b></div>
+        <div class="insp-title"><span class="swatch" style="background:${U.esc(track.color)}"></span><b>${U.esc(track.name)}</b></div>
         <div class="insp-sub">${track.clips.length} clip${track.clips.length === 1 ? '' : 's'} · ${U.fmtTime(end)}</div>
         ${sliderRow('Volumen', 'data-track', 'volume', 0, 1, 0.01, track.volume, fmtPct(track.volume))}
         ${sliderRow('Paneo', 'data-track', 'pan', -1, 1, 0.01, track.pan, Number(track.pan).toFixed(2))}
@@ -462,11 +652,14 @@
 
   function bindInspectorFields() {
     const body = $('#inspectorBody');
+    if (!body) return;
 
     body.querySelectorAll('[data-clip]').forEach((input) => {
       const key = input.dataset.clip;
       input.addEventListener('input', () => {
+        if (input.type === 'number' && input.value === '') return;
         const value = input.type === 'text' ? input.value : Number(input.value);
+        if (input.type === 'number' && !Number.isFinite(value)) return;
         Editor.setClipProp(key, value);
         const out = body.querySelector(`[data-val="${key}"]`);
         if (out) {
@@ -477,14 +670,15 @@
         const fadeOut = body.querySelector('[data-clip="fadeOut"]');
         const duration = body.querySelector('[data-clip="duration"]');
         if (fadeIn && fadeOut && duration) {
-          const d = Number(duration.value);
+          const d = Number(duration.value) || 0;
           fadeIn.max = d;
           fadeOut.max = d;
         }
       });
       input.addEventListener('change', () => {
+        Editor.endEdit();
         Editor.render();
-        renderInspector();
+        Editor.touch();
       });
     });
 
@@ -495,7 +689,11 @@
         const out = body.querySelector(`[data-val="${key}"]`);
         if (out) out.textContent = key === 'pan' ? Number(input.value).toFixed(2) : fmtPct(Number(input.value));
       });
-      input.addEventListener('change', () => Editor.render());
+      input.addEventListener('change', () => {
+        Editor.endEdit();
+        Editor.touch();
+        Editor.render();
+      });
     });
 
     body.querySelectorAll('[data-fx]').forEach((input) => {
@@ -509,7 +707,10 @@
         else if (key === 'comp') out.textContent = `${Math.round(v)} dB`;
         else out.textContent = fmtPct(v);
       });
-      input.addEventListener('change', () => Editor.render());
+      input.addEventListener('change', () => {
+        Editor.endEdit();
+        Editor.touch();
+      });
     });
 
     body.querySelectorAll('[data-preset]').forEach((btn) => {
@@ -534,6 +735,8 @@
           Editor.setClipProp('gain', 1);
           Editor.setClipProp('fadeIn', 0.02);
           Editor.setClipProp('fadeOut', 0.06);
+          Editor.endEdit();
+          Editor.render();
           renderInspector();
           U.toast('Cadena vocal aplicada: EQ, compresión, reverb y fundidos.', 'success');
         }
@@ -544,18 +747,35 @@
   /* =====================================================
      Exportar
      ===================================================== */
+  function exportInfoHtml() {
+    const end = Editor.projectEnd();
+    const depth = Number($('#exportBitDepth') && $('#exportBitDepth').value) || 16;
+    const rate = Number($('#exportRate') && $('#exportRate').value) || 44100;
+    const tail = 1.5;
+    const bytesPerSample = depth === 16 ? 2 : depth === 24 ? 3 : 4;
+    const size = (end + tail) * rate * 2 * bytesPerSample + 44;
+    return `Duración: <b>${U.fmtTime(end)}</b> (+ ${tail.toFixed(1)} s de cola para efectos)<br />Formato: WAV ${depth === 32 ? '32 bits float' : depth + ' bits'} · ${(rate / 1000).toFixed(1)} kHz · Estéreo<br />Tamaño aproximado: <b>${U.fmtBytes(size)}</b><br />Incluye efectos, fundidos, paneo y volumen de cada pista.`;
+  }
+
+  function updateExportInfo() {
+    const el = $('#exportInfo');
+    if (el) el.innerHTML = exportInfoHtml();
+  }
+
   function openExport() {
     if (!hasAudio()) {
       U.toast('Agrega audio antes de exportar.', 'info');
       return;
     }
-    const end = Editor.projectEnd();
-    $('#exportInfo').innerHTML =
-      `Duración: <b>${U.fmtTime(end)}</b><br />Formato: WAV 16-bit · 44.1 kHz · Estéreo<br />Incluye efectos, fundidos, paneo y volumen de cada pista.`;
+    updateExportInfo();
     openModal('#exportModal');
   }
 
   function bindExport() {
+    ['#exportBitDepth', '#exportRate'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener('change', updateExportInfo);
+    });
     $('#btnDoExport').addEventListener('click', async () => {
       if (exportBusy) return;
       exportBusy = true;
@@ -564,8 +784,10 @@
       btn.disabled = true;
       btn.textContent = 'Renderizando…';
       try {
-        const dur = await Engine.exportMix(Editor, $('#exportName').value || 'aura-mezcla');
-        U.toast(`Mezcla exportada (${U.fmtTime(dur)}).`, 'success');
+        const depth = Number($('#exportBitDepth').value) || 16;
+        const rate = Number($('#exportRate').value) || 44100;
+        const dur = await Engine.exportMix(Editor, $('#exportName').value.trim() || 'aura-mezcla', { bitDepth: depth, sampleRate: rate });
+        U.toast(`Mezcla exportada (WAV ${depth} bits · ${(rate / 1000).toFixed(1)} kHz · ${U.fmtTime(dur)}).`, 'success');
         closeModal('#exportModal');
       } catch (err) {
         U.toast('Error al exportar: ' + (err.message || err), 'error');
@@ -584,7 +806,11 @@
     const login = tab === 'login';
     $('#loginForm').classList.toggle('hidden', !login);
     $('#registerForm').classList.toggle('hidden', login);
-    U.$$('#authModal .tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    U.$$('#authModal .tabs button').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
   }
 
   function onAuth() {
@@ -646,6 +872,7 @@
       const f = e.target;
       try {
         const user = await Auth.login(f.email.value, f.pass.value);
+        Editor.projectId = null; // la sesión anterior no reclama el proyecto actual
         onAuth(user);
         closeModal('#authModal');
         f.reset();
@@ -664,6 +891,7 @@
       }
       try {
         const user = await Auth.register({ name: f.name.value, email: f.email.value, pass: f.pass.value });
+        Editor.projectId = null;
         onAuth(user);
         closeModal('#authModal');
         f.reset();
@@ -677,6 +905,8 @@
 
     $('#amLogout').addEventListener('click', () => {
       Auth.logout();
+      Editor.projectId = null;
+      clearTimeout(autosaveTimer);
       onAuth(null);
       $('#accountMenu').classList.add('hidden');
       U.toast('Sesión cerrada.', 'info');
@@ -706,7 +936,7 @@
   }
 
   /* =====================================================
-     Planes Premium y panel de administrador
+     Planes Premium y panel de administrador (demo local)
      ===================================================== */
   function openPremium() {
     closeModal('#adminModal');
@@ -777,7 +1007,7 @@
         const note = ref && ref.value.trim() ? ` · Ref. pago: ${ref.value.trim()}` : '';
         Auth.requestPremium(`Solicitud de Premium anual (S/ 10)${note}`);
         renderPremium();
-        U.toast('Solicitud enviada. El administrador la revisará.', 'success');
+        U.toast('Solicitud registrada en este navegador (modo demo).', 'success');
       } catch (err) {
         U.toast(err.message, 'error');
       }
@@ -833,14 +1063,14 @@
             <div class="req-msg">${U.esc(r.message || '')}</div>
           </div>
           <div class="req-actions">
-            <button class="btn accent" data-approve="${r.email}|${r.id}">Aprobar 1 año</button>
-            <button class="btn" data-reject="${r.email}|${r.id}">Rechazar</button>
+            <button class="btn accent" data-approve="${U.esc(r.email)}|${U.esc(r.id)}">Aprobar 1 año</button>
+            <button class="btn" data-reject="${U.esc(r.email)}|${U.esc(r.id)}">Rechazar</button>
           </div>
         </div>`).join('') : '<div class="empty-projects">No hay solicitudes pendientes.</div>'}`;
 
     const search = ($('#adminSearch').value || '').trim().toLowerCase();
     const filtered = users.filter((u) =>
-      !search || (u.name || '').toLowerCase().includes(search) || u.email.toLowerCase().includes(search));
+      !search || (u.name || '').toLowerCase().includes(search) || (u.email || '').toLowerCase().includes(search));
 
     $('#adminUsers').innerHTML = `
       <h3>Usuarios (${filtered.length})</h3>
@@ -855,11 +1085,11 @@
         const actions = targetIsSuper
           ? '<span class="au-protected">🔒 Cuenta protegida</span>'
           : `
-            ${viewerIsSuper ? `<button class="btn" data-role="${u.email}" data-next="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>` : ''}
-            <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : Auth.PREMIUM_DAYS}">${premium ? 'Quitar Premium' : '+1 año Premium'}</button>
-            <button class="btn" data-reset="${u.email}">Reiniciar límite</button>
-            <button class="btn" data-note="${u.email}">Mensaje de soporte</button>
-            ${canDelete ? `<button class="btn danger" data-del="${u.email}">Eliminar</button>` : ''}`;
+            ${viewerIsSuper ? `<button class="btn" data-role="${U.esc(u.email)}" data-next="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>` : ''}
+            <button class="btn${premium ? '' : ' accent'}" data-premium="${U.esc(u.email)}" data-days="${premium ? 0 : Auth.PREMIUM_DAYS}">${premium ? 'Quitar Premium' : '+1 año Premium'}</button>
+            <button class="btn" data-reset="${U.esc(u.email)}">Reiniciar límite</button>
+            <button class="btn" data-note="${U.esc(u.email)}">Mensaje de soporte</button>
+            ${canDelete ? `<button class="btn danger" data-del="${U.esc(u.email)}">Eliminar</button>` : ''}`;
         return `
           <div class="admin-user">
             <div class="au-main">
@@ -916,7 +1146,10 @@
       const btn = e.target.closest('button');
       if (!btn) return;
       const raw = btn.dataset.approve || btn.dataset.reject || '';
-      const [email, id] = raw.split('|');
+      const sep = raw.indexOf('|');
+      if (sep < 0) return;
+      const email = raw.slice(0, sep);
+      const id = raw.slice(sep + 1);
       if (!email || !id) return;
       try {
         const approve = !!btn.dataset.approve;
@@ -931,77 +1164,295 @@
   }
 
   /* =====================================================
-     Proyectos (guardar / abrir)
+     Proyectos (guardar / abrir / respaldo)
      ===================================================== */
-  async function saveProject() {
+  function ownerKey() {
+    return Auth.current ? Auth.current.email : 'invitado';
+  }
+
+  function requestPersistence() {
+    if (persisted) return;
+    persisted = true;
+    try {
+      if (navigator.storage && typeof navigator.storage.persist === 'function') navigator.storage.persist().catch(() => {});
+    } catch { /* noop */ }
+  }
+
+  function scheduleAutosave() {
+    if (!Editor.projectId) return; // los proyectos nuevos se guardan con Guardar / Ctrl+S
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      if (dirty && Editor.projectId && !rec) saveProject(true);
+    }, 5000);
+  }
+
+  async function saveProject(silent = false) {
+    if (saving) {
+      saveRequested = true;
+      return;
+    }
+    saving = true;
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+    const version = editVersion;
     try {
       const id = Editor.projectId || U.uid('prj');
       const record = {
         id,
         name: Editor.projectName,
-        owner: Auth.current ? Auth.current.email : 'invitado',
+        owner: ownerKey(),
         updated: Date.now(),
         data: Editor.serialize(),
       };
+      if (!silent) setSaveState('guardando…');
       await db.put(record);
       Editor.projectId = id;
-      const s = $('#saveState');
-      s.textContent = 'guardado ✓';
-      s.classList.add('saved');
-      U.toast('Proyecto guardado en este navegador.', 'success');
+      if (editVersion === version) {
+        dirty = false;
+        setSaveState(silent ? 'autoguardado ✓' : 'guardado ✓', 'saved');
+      } else {
+        dirty = true;
+        scheduleAutosave();
+      }
+      if (!silent) U.toast('Proyecto guardado en este navegador.', 'success');
+      requestPersistence();
     } catch (err) {
-      U.toast('No se pudo guardar: ' + (err.message || err), 'error');
+      setSaveState('error al guardar', 'error');
+      const quota = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
+      U.toast(quota
+        ? 'No hay espacio suficiente en el navegador. Elimina proyectos antiguos o exporta un respaldo.'
+        : 'No se pudo guardar: ' + ((err && err.message) || err), 'error', 4500);
+    } finally {
+      saving = false;
+      if (saveRequested) {
+        saveRequested = false;
+        if (dirty) saveProject(true);
+      }
     }
+  }
+
+  function confirmDiscard() {
+    return !dirty || confirm('Hay cambios sin guardar. ¿Quieres continuar?');
+  }
+
+  function syncProjectControls() {
+    $('#projectNameInput').value = Editor.projectName;
+    $('#bpmInput').value = Editor.bpm;
+    $('#masterVol').value = Editor.masterVolume;
+    const snap = $('#snapChk');
+    if (snap) snap.checked = Editor.snapping;
+    const grid = $('#snapGrid');
+    if (grid) grid.value = String(Editor.snapBeats);
+    const loop = $('#btnLoop');
+    if (loop) { loop.classList.toggle('on', !!Editor.loop); loop.setAttribute('aria-pressed', String(!!Editor.loop)); }
+    const metro = $('#btnMetronome');
+    if (metro) { metro.classList.toggle('on', !!Editor.metronome); metro.setAttribute('aria-pressed', String(!!Editor.metronome)); }
+    setPlayButton(false);
+    updateTimecode(Editor.playhead);
+  }
+
+  function resetProjectUI() {
+    syncProjectControls();
+    dirty = false;
+    editVersion = 0;
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+    setSaveState('sin guardar');
+    closeInspectorSheet();
+    updateStatus();
+    renderInspector();
+  }
+
+  function newProjectFlow() {
+    if (!confirmDiscard()) return;
+    closeModal('#projectsModal');
+    Editor.newProject();
+    resetProjectUI();
+    U.toast('Proyecto nuevo listo.', 'success', 1800);
   }
 
   async function openProjects() {
     openModal('#projectsModal');
     const list = $('#projectsList');
+    const storageEl = $('#projectsStorage');
     list.innerHTML = '<div class="empty-projects">Cargando…</div>';
+    const owner = ownerKey();
     try {
       const all = (await db.all()).sort((a, b) => b.updated - a.updated);
-      if (!all.length) {
-        list.innerHTML = '<div class="empty-projects">Aún no hay proyectos guardados.</div>';
+      const mine = all.filter((p) => (p.owner || 'invitado') === owner);
+      if (storageEl) {
+        let txt = `Sesión: ${owner === 'invitado' ? 'invitado (inicia sesión para separar tus proyectos)' : owner}. ${mine.length} proyecto${mine.length === 1 ? '' : 's'} en este navegador.`;
+        try {
+          if (navigator.storage && navigator.storage.estimate) {
+            const est = await navigator.storage.estimate();
+            if (est && est.quota) txt += ` Almacenamiento usado: ${U.fmtBytes(est.usage || 0)} de ${U.fmtBytes(est.quota)}.`;
+          }
+        } catch { /* noop */ }
+        storageEl.textContent = txt;
+      }
+      if (!mine.length) {
+        list.innerHTML = '<div class="empty-projects">Aún no hay proyectos guardados en esta sesión.</div>';
         return;
       }
-      list.innerHTML = all.map((p) => `
+      list.innerHTML = mine.map((p) => `
         <div class="project-item">
-          <div class="pi-info"><b>${U.esc(p.name)}</b><small>${U.fmtDate(p.updated)} · ${U.esc(p.owner || 'invitado')}</small></div>
-          <button class="btn accent" data-open="${p.id}">Abrir</button>
-          <button class="btn" data-del="${p.id}" title="Eliminar">🗑</button>
+          <div class="pi-info"><b>${U.esc(p.name)}</b><small>${U.fmtDate(p.updated)} · ${U.fmtBytes(JSON.stringify(p.data || {}).length)} aprox.</small></div>
+          <button class="btn accent" data-open="${U.esc(p.id)}">Abrir</button>
+          <button class="btn" data-del="${U.esc(p.id)}" title="Eliminar proyecto" aria-label="Eliminar proyecto ${U.esc(p.name)}">🗑</button>
         </div>`).join('');
 
       list.querySelectorAll('[data-open]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const record = await db.get(btn.dataset.open);
-          if (!record) return;
+          if (!record || !record.data) {
+            U.toast('No se encontró el proyecto.', 'error');
+            return;
+          }
           try {
+            btn.disabled = true;
+            btn.textContent = 'Abriendo…';
             await Editor.loadProject(record.data);
             Editor.projectId = record.id;
-            Editor.projectName = record.name;
-            $('#projectNameInput').value = record.name;
+            Editor.projectName = record.name || record.data.name || 'Sin título';
+            resetProjectUI();
+            setSaveState('guardado ✓', 'saved');
             closeModal('#projectsModal');
-            const s = $('#saveState');
-            s.textContent = 'guardado ✓';
-            s.classList.add('saved');
             U.toast('Proyecto abierto.', 'success');
           } catch (err) {
-            U.toast('No se pudo abrir: ' + (err.message || err), 'error');
+            btn.disabled = false;
+            btn.textContent = 'Abrir';
+            U.toast('No se pudo abrir: ' + ((err && err.message) || err), 'error');
           }
         });
       });
 
       list.querySelectorAll('[data-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          await db.del(btn.dataset.del);
-          if (Editor.projectId === btn.dataset.del) Editor.projectId = null;
-          U.toast('Proyecto eliminado.', 'info');
-          openProjects();
+          const id = btn.dataset.del;
+          const rec = mine.find((p) => p.id === id);
+          if (!confirm(`¿Eliminar el proyecto "${rec ? rec.name : ''}"? Esta acción no se puede deshacer.`)) return;
+          try {
+            await db.del(id);
+            if (Editor.projectId === id) {
+              Editor.projectId = null;
+              clearTimeout(autosaveTimer);
+            }
+            U.toast('Proyecto eliminado.', 'info');
+            openProjects();
+          } catch (err) {
+            U.toast('No se pudo eliminar: ' + ((err && err.message) || err), 'error');
+          }
         });
       });
     } catch (err) {
-      list.innerHTML = `<div class="empty-projects">No se pudo leer el almacenamiento: ${U.esc(err.message || err)}</div>`;
+      list.innerHTML = `<div class="empty-projects">No se pudo leer el almacenamiento: ${U.esc((err && err.message) || err)}</div>`;
     }
+  }
+
+  /* ---------- Respaldo del proyecto en archivo .aura ---------- */
+  function buildBackup() {
+    const data = Editor.serialize();
+    return {
+      format: 'aura-project',
+      version: 1,
+      exported: Date.now(),
+      project: {
+        name: Editor.projectName,
+        bpm: Editor.bpm,
+        masterVolume: Editor.masterVolume,
+        pxPerSec: Editor.pxPerSec,
+        tracks: data.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) => {
+            const channels = c.audio.channels.map((ch) => {
+              const pcm = new Int16Array(ch.length);
+              for (let i = 0; i < ch.length; i++) {
+                const s = Math.max(-1, Math.min(1, ch[i]));
+                pcm[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+              }
+              return U.bytesToB64(new Uint8Array(pcm.buffer));
+            });
+            return { ...c, audio: { sampleRate: c.audio.sampleRate, length: c.audio.length, channels } };
+          }),
+        })),
+      },
+    };
+  }
+
+  function exportProjectFile() {
+    if (!hasAudio()) {
+      U.toast('No hay audio en el proyecto para respaldar.', 'info');
+      return;
+    }
+    try {
+      const blob = new Blob([JSON.stringify(buildBackup())], { type: 'application/json' });
+      const safe = (Editor.projectName || 'aura-proyecto').replace(/[\\/:*?"<>|]/g, '-').trim() || 'aura-proyecto';
+      U.download(blob, `${safe}.aura`);
+      U.toast('Respaldo exportado. Guarda el archivo .aura en un lugar seguro.', 'success', 4000);
+    } catch (err) {
+      U.toast('No se pudo exportar el respaldo: ' + ((err && err.message) || err), 'error');
+    }
+  }
+
+  function parseBackup(text) {
+    let backup;
+    try { backup = JSON.parse(text); } catch { throw new Error('El archivo no es un respaldo válido.'); }
+    if (!backup || backup.format !== 'aura-project' || !backup.project || !Array.isArray(backup.project.tracks)) {
+      throw new Error('El archivo no tiene el formato de AURA Studio.');
+    }
+    const p = backup.project;
+    const tracks = p.tracks.map((t) => ({
+      ...t,
+      clips: (t.clips || []).map((c) => {
+        const audio = c.audio || {};
+        const channels = (audio.channels || []).map((b64) => {
+          const bytes = U.b64ToBytes(b64);
+          const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+          const f = new Float32Array(pcm.length);
+          for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
+          return f;
+        });
+        return {
+          ...c,
+          audio: {
+            sampleRate: audio.sampleRate || 44100,
+            length: audio.length || (channels[0] ? channels[0].length : 0),
+            channels,
+          },
+        };
+      }),
+    }));
+    return {
+      name: p.name || 'Proyecto importado',
+      bpm: p.bpm || 120,
+      masterVolume: p.masterVolume ?? 0.9,
+      pxPerSec: p.pxPerSec || 70,
+      tracks,
+    };
+  }
+
+  function bindProjects() {
+    $('#btnNewProject').addEventListener('click', newProjectFlow);
+    $('#btnExportProject').addEventListener('click', exportProjectFile);
+    $('#btnImportProject').addEventListener('click', () => $('#importProjectInput').click());
+    $('#importProjectInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        if (!confirmDiscard()) return;
+        const text = await file.text();
+        const data = parseBackup(text);
+        await Editor.loadProject(data);
+        Editor.projectId = null;
+        Editor.projectName = data.name;
+        resetProjectUI();
+        closeModal('#projectsModal');
+        U.toast('Proyecto importado. Pulsa Guardar (Ctrl+S) para conservarlo en este navegador.', 'success', 4500);
+      } catch (err) {
+        U.toast('No se pudo importar: ' + ((err && err.message) || err), 'error', 4200);
+      }
+    });
   }
 
   /* =====================================================
@@ -1017,9 +1468,12 @@
       else if (x < sc.scrollLeft) sc.scrollLeft = Math.max(0, x - 40);
     };
     Editor.onStop = () => {
-      const btn = $('#btnPlay');
-      btn.classList.remove('active');
-      btn.textContent = '▶';
+      setPlayButton(false);
+      stopMeters();
+    };
+    Editor.onSelect = () => {
+      updateStatus();
+      renderInspector();
     };
     Editor.onChange = () => {
       updateStatus();
@@ -1029,6 +1483,7 @@
     Editor.onTransport = (action) => {
       if (action === 'toggle') togglePlay();
     };
+    Editor.onSave = () => saveProject(false);
   }
 
   function init() {
@@ -1043,10 +1498,32 @@
     bindAuth();
     bindPremium();
     bindAdmin();
+    bindProjects();
     renderInspector();
     updateStatus();
     updateTimecode(0);
-    U.toast('Bienvenido a AURA Studio. Sube una pista o genera una base con IA.', 'info', 4200);
+
+    // Tras un clic con ratón, soltar el foco del botón para que Espacio/Ctrl+Z funcionen como atajos
+    document.addEventListener('click', (e) => {
+      if (e.detail > 0 && e.target && e.target.closest) {
+        const btn = e.target.closest('button');
+        if (btn) btn.blur();
+      }
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
+    // PWA: caché offline e instalación (solo en https/localhost, no en file://)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    U.toast('Bienvenido a AURA Studio. Sube una pista o genera una base para empezar.', 'info', 4200);
   }
 
   init();

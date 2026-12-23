@@ -190,7 +190,9 @@ window.Generator = (() => {
 
     const spb = 60 / bpm;
     const stepDur = spb / 4;
-    const total = bars * 16 * stepDur + 2.5;
+    // Cola de 1,2 s para que decaiga la reverb; el clip se coloca con la duración
+    // musical exacta (compases) para que los bucles no tengan huecos.
+    const total = bars * 16 * stepDur + 1.2;
 
     const ctx = new OfflineAudioContext(2, Math.ceil(total * SR), SR);
 
@@ -288,11 +290,6 @@ window.Generator = (() => {
         }
       }
     }
-
-    // Acorde final para cerrar el loop
-    const endT = bars * 16 * stepDur;
-    const finalRoot = cfg.root + keyOffset + cfg.prog[0] + 12;
-    [0, 3, 7, 10].forEach((i) => pluck(ctx, master, endT, mf(finalRoot + i), spb * 2, 0.05, 'triangle', verbIn));
 
     return await ctx.startRendering();
   }

@@ -14,17 +14,26 @@ window.Editor = (() => {
     playhead: 0,
     selected: { trackId: null, clipId: null },
     snapping: true,
+    snapBeats: 0.25, // 0.25 = semicorchea, 1 = tiempo, 4 = compás
+    loop: false,
+    metronome: false,
     projectName: 'Sin título',
     projectId: null,
     onPlayhead: null,
     onStop: null,
     onTransport: null,
     onChange: null,
+    onSelect: null,
+    onSave: null,
   };
 
   let lanes, lctx, ruler, rctx, content, scroll, playheadEl, hintEl, trackListEl, trackScroll;
   let drag = null;
   let clipboard = null;
+  let lastLanesH = 220;
+  let editKey = null;
+  let scrollRaf = 0;
+  let lastScrollLeft = -1;
   const undoStack = [];
   const redoStack = [];
 
@@ -52,7 +61,7 @@ window.Editor = (() => {
   }
 
   function snapTime(t) {
-    const grid = 60 / E.bpm / 4;
+    const grid = (60 / E.bpm) * (E.snapBeats || 0.25);
     return Math.round(t / grid) * grid;
   }
 
@@ -62,6 +71,19 @@ window.Editor = (() => {
 
   function select(trackId, clipId) {
     E.selected = { trackId: trackId || null, clipId: clipId || null };
+  }
+
+  function notifySelect() {
+    if (E.onSelect) E.onSelect();
+    else onChange();
+  }
+
+  /* Avisa al motor de que la mezcla de una pista cambió (para que suene en vivo) */
+  function liveTrack(track) {
+    if (window.Engine && Engine.isPlaying() && track) Engine.updateTrack(track);
+  }
+  function liveMix() {
+    if (window.Engine && Engine.isPlaying()) Engine.refreshMix();
   }
 
   function hexA(hex, a) {
@@ -136,8 +158,10 @@ window.Editor = (() => {
   function toggleTrack(id, prop) {
     const track = getTrack(id);
     if (!track) return;
+    pushUndo();
     track[prop] = !track[prop];
     render();
+    liveMix();
     onChange();
   }
 
@@ -186,10 +210,24 @@ window.Editor = (() => {
     redoStack.length = 0;
   }
 
+  /* Agrupa una edición continua (arrastrar un slider, teclear) en un solo paso de deshacer */
+  function beginEdit(key) {
+    if (editKey === key) return;
+    editKey = key;
+    pushUndo();
+  }
+
+  function endEdit() { editKey = null; }
+
   function restore(s) {
+    editKey = null;
     E.tracks = s.tracks;
     E.selected = s.selected;
     render();
+    if (window.Engine && Engine.isPlaying()) {
+      E.tracks.forEach((t) => Engine.updateTrack(t));
+      Engine.refreshMix();
+    }
     onChange();
   }
 
@@ -211,7 +249,21 @@ window.Editor = (() => {
   function updatePlayheadEl() {
     if (!playheadEl) return;
     playheadEl.style.transform = `translateX(${E.playhead * E.pxPerSec}px)`;
-    playheadEl.style.height = `${RULER_H + Math.max(E.tracks.length * LANE_H, 220)}px`;
+    playheadEl.style.height = `${RULER_H + lastLanesH}px`;
+  }
+
+  /* Reutiliza el canvas si el tamaño no cambió (evita reasignar memoria en cada scroll) */
+  function prepareCanvas(cv, w, h, dpr) {
+    if (cv._w !== w || cv._h !== h || cv._dpr !== dpr) {
+      cv.style.width = `${w}px`;
+      cv.style.height = `${h}px`;
+      cv.width = Math.max(1, Math.floor(w * dpr));
+      cv.height = Math.max(1, Math.floor(h * dpr));
+      cv._w = w; cv._h = h; cv._dpr = dpr;
+    }
+    const c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return c;
   }
 
   function updateZoomLabel() {
@@ -219,37 +271,45 @@ window.Editor = (() => {
     if (el) el.textContent = `${Math.round((E.pxPerSec / 70) * 100)}%`;
   }
 
+  /* Los canvas miden solo el viewport y se pegan al borde visible (position: sticky).
+     Aquí dibujamos únicamente el tramo de tiempo visible: el proyecto puede durar horas. */
   function drawRuler(dur) {
+    const W = ruler._w;
+    const viewX = scroll.scrollLeft;
+    const px = E.pxPerSec;
     const c = rctx;
-    const width = dur * E.pxPerSec;
-    c.clearRect(0, 0, width, RULER_H);
+    c.clearRect(0, 0, W, RULER_H);
     c.fillStyle = '#121419';
-    c.fillRect(0, 0, width, RULER_H);
+    c.fillRect(0, 0, W, RULER_H);
 
     const beat = 60 / E.bpm;
     const bar = beat * 4;
     let barStep = 1;
-    while (bar * barStep * E.pxPerSec < 80) barStep *= 2;
+    while (bar * barStep * px < 80) barStep *= 2;
+    const step = bar * barStep;
+    const startT = Math.max(0, Math.floor(viewX / px / step) * step);
+    const endT = Math.min(dur, (viewX + W) / px);
 
     c.textBaseline = 'middle';
     c.font = '10px Consolas, monospace';
 
-    for (let t = 0; t < dur; t += bar * barStep) {
-      const x = Math.floor(t * E.pxPerSec) + 0.5;
+    for (let t = startT; t < endT + 0.0001; t += step) {
+      const x = Math.floor(t * px - viewX) + 0.5;
       c.strokeStyle = '#2c3039';
       c.beginPath();
       c.moveTo(x, 9);
       c.lineTo(x, RULER_H);
       c.stroke();
 
-      c.fillStyle = '#848b9c';
       const m = Math.floor(t / 60);
       const s = Math.floor(t % 60);
+      c.fillStyle = '#8f96a8';
       c.fillText(`${m}:${String(s).padStart(2, '0')}`, x + 5, RULER_H / 2 + 2);
 
       for (let b = 1; b < 4 * barStep; b++) {
-        const bx = (t + b * beat) * E.pxPerSec;
-        if (bx > width) break;
+        const bx = (t + b * beat) * px - viewX;
+        if (bx < 0) continue;
+        if (bx > W) break;
         c.strokeStyle = b % 4 === 0 ? '#262a33' : '#1e222a';
         c.beginPath();
         c.moveTo(Math.round(bx) + 0.5, RULER_H - 7);
@@ -261,13 +321,15 @@ window.Editor = (() => {
     c.strokeStyle = '#282c35';
     c.beginPath();
     c.moveTo(0, RULER_H - 0.5);
-    c.lineTo(width, RULER_H - 0.5);
+    c.lineTo(W, RULER_H - 0.5);
     c.stroke();
   }
 
-  function drawClip(c, clip, track, laneY) {
-    const x = clip.start * E.pxPerSec;
-    const w = Math.max(2, clip.duration * E.pxPerSec);
+  function drawClip(c, clip, track, laneY, viewX) {
+    const px = E.pxPerSec;
+    const x = clip.start * px - viewX;
+    const w = Math.max(2, clip.duration * px);
+    if (x + w < -4 || x > (lanes._w || 0) + 4) return;
     const y = laneY + 8;
     const h = LANE_H - 16;
     const selected = E.selected.clipId === clip.id;
@@ -292,7 +354,7 @@ window.Editor = (() => {
     // Forma de onda
     const peaks = clip.peaks;
     const cy = y + h / 2;
-    const n = Math.min(Math.max(2, Math.floor(w)), 1600);
+    const n = Math.min(Math.max(2, Math.floor(w)), 1800);
     c.fillStyle = hexA(track.color, 0.95);
     const half = h / 2 - 5;
     for (let i = 0; i < n; i++) {
@@ -359,11 +421,17 @@ window.Editor = (() => {
 
   function drawLanes(dur, width, height) {
     const c = lctx;
+    const viewX = scroll.scrollLeft;
+    const px = E.pxPerSec;
+    const t0 = viewX / px;
+    const t1 = (viewX + width) / px;
     c.clearRect(0, 0, width, height);
     c.fillStyle = '#101116';
     c.fillRect(0, 0, width, height);
 
     const beat = 60 / E.bpm;
+    const firstBeat = Math.max(0, Math.floor(t0 / beat));
+    const lastBeat = Math.ceil(t1 / beat) + 1;
 
     E.tracks.forEach((track, i) => {
       const y = i * LANE_H;
@@ -375,26 +443,18 @@ window.Editor = (() => {
         c.fillRect(0, y, width, LANE_H);
       }
 
-      // Líneas de pulso
-      c.strokeStyle = 'rgba(255,255,255,0.035)';
-      for (let t = 0; t < dur; t += beat) {
-        const x = Math.round(t * E.pxPerSec) + 0.5;
-        c.beginPath();
-        c.moveTo(x, y);
-        c.lineTo(x, y + LANE_H);
-        c.stroke();
-      }
-      // Líneas de compás
-      c.strokeStyle = 'rgba(255,255,255,0.07)';
-      for (let t = 0; t < dur; t += beat * 4) {
-        const x = Math.round(t * E.pxPerSec) + 0.5;
+      // Líneas de pulso y de compás (solo el tramo visible)
+      for (let bi = firstBeat; bi <= lastBeat; bi++) {
+        const x = Math.round(bi * beat * px - viewX) + 0.5;
+        if (x < -1 || x > width + 1) continue;
+        c.strokeStyle = bi % 4 === 0 ? 'rgba(255,255,255,0.075)' : 'rgba(255,255,255,0.035)';
         c.beginPath();
         c.moveTo(x, y);
         c.lineTo(x, y + LANE_H);
         c.stroke();
       }
 
-      track.clips.forEach((clip) => drawClip(c, clip, track, y));
+      track.clips.forEach((clip) => drawClip(c, clip, track, y, viewX));
 
       c.strokeStyle = '#22262e';
       c.beginPath();
@@ -406,23 +466,38 @@ window.Editor = (() => {
 
   function redraw() {
     if (!lanes) return;
-    const dur = timelineDuration();
-    const width = Math.ceil(dur * E.pxPerSec);
-    const height = Math.max(E.tracks.length * LANE_H, 220);
     const dpr = window.devicePixelRatio || 1;
+    const viewW = Math.max(1, scroll.clientWidth);
+    const viewH = Math.max(1, scroll.clientHeight);
+    const dur = timelineDuration();
+    const lanesH = Math.max(E.tracks.length * LANE_H, viewH - RULER_H);
+    lastLanesH = lanesH;
 
-    content.style.width = `${width}px`;
-    content.style.minHeight = `${RULER_H + height}px`;
+    content.style.width = `${Math.ceil(Math.max(dur * E.pxPerSec, viewW))}px`;
+    content.style.height = `${RULER_H + lanesH}px`;
 
-    lctx = resizeCanvas(lanes, width, height, dpr);
-    rctx = resizeCanvas(ruler, width, RULER_H, dpr);
+    lctx = prepareCanvas(lanes, viewW, lanesH, dpr);
+    rctx = prepareCanvas(ruler, viewW, RULER_H, dpr);
     drawRuler(dur);
-    drawLanes(dur, width, height);
+    drawLanes(dur, viewW, lanesH);
 
     if (hintEl) hintEl.classList.toggle('hidden', E.tracks.some((t) => t.clips.length > 0));
 
     updatePlayheadEl();
     updateZoomLabel();
+  }
+
+  /* Al hacer scroll horizontal solo se redibuja el viewport (una vez por frame) */
+  function onScroll() {
+    if (trackScroll) trackScroll.scrollTop = scroll.scrollTop;
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      if (Math.abs(scroll.scrollLeft - lastScrollLeft) > 0.5) {
+        lastScrollLeft = scroll.scrollLeft;
+        redraw();
+      }
+    });
   }
 
   function render() {
@@ -432,6 +507,13 @@ window.Editor = (() => {
 
   function onChange() {
     if (E.onChange) E.onChange();
+  }
+
+  /* Marca el fin de una edición continua y notifica el cambio */
+  function touch() {
+    endEdit();
+    redraw();
+    onChange();
   }
 
   /* =====================================================
@@ -449,17 +531,38 @@ window.Editor = (() => {
         <div class="track-color" style="background:${track.color}"></div>
         <div class="track-top">
           <span class="track-name" title="Doble clic para renombrar">${U.esc(track.name)}</span>
-          <button class="mini" data-act="del" title="Eliminar pista">×</button>
+          <button class="mini" data-act="del" title="Eliminar pista" aria-label="Eliminar pista ${U.esc(track.name)}">×</button>
         </div>
         <div class="track-controls">
-          <button class="mini${track.muted ? ' on' : ''}" data-act="mute" title="Silenciar">M</button>
-          <button class="mini${track.solo ? ' on solo' : ''}" data-act="solo" title="Solo">S</button>
-          <input type="range" min="0" max="1" step="0.01" value="${track.volume}" data-act="vol" title="Volumen" />
+          <button class="mini${track.muted ? ' on' : ''}" data-act="mute" title="Silenciar" aria-label="Silenciar pista" aria-pressed="${track.muted}">M</button>
+          <button class="mini${track.solo ? ' on solo' : ''}" data-act="solo" title="Solo" aria-label="Solo de la pista" aria-pressed="${track.solo}">S</button>
+          <input type="range" min="0" max="1" step="0.01" value="${track.volume}" data-act="vol" title="Volumen" aria-label="Volumen de la pista" />
           <span class="vol-val">${Math.round(track.volume * 100)}</span>
         </div>
-        <div class="track-meta">${track.clips.length} clip${track.clips.length === 1 ? '' : 's'}${track.clips.length ? ' · ' + U.fmtTime(trackEnd(track)) : ' · vacía'}</div>`;
+        <div class="track-meta">${track.clips.length} clip${track.clips.length === 1 ? '' : 's'}${track.clips.length ? ' · ' + U.fmtTime(trackEnd(track)) : ' · vacía'}</div>
+        <div class="meter" aria-hidden="true"><i data-meter="${track.id}"></i></div>`;
       trackListEl.appendChild(row);
     });
+  }
+
+  function syncVolumeUI(track) {
+    if (!track) return;
+    if (trackListEl) {
+      const row = trackListEl.querySelector(`.track-row[data-track-id="${track.id}"]`);
+      if (row) {
+        const inp = row.querySelector('[data-act="vol"]');
+        if (inp && document.activeElement !== inp) inp.value = track.volume;
+        const val = row.querySelector('.vol-val');
+        if (val) val.textContent = Math.round(track.volume * 100);
+      }
+    }
+    const insp = document.getElementById('inspectorBody');
+    if (insp) {
+      const inp = insp.querySelector('[data-track="volume"]');
+      if (inp && document.activeElement !== inp) inp.value = track.volume;
+      const out = insp.querySelector('[data-val="volume"]');
+      if (out) out.textContent = `${Math.round(track.volume * 100)}%`;
+    }
   }
 
   function bindTrackList() {
@@ -473,8 +576,7 @@ window.Editor = (() => {
       else if (act === 'del') removeTrack(id);
       else {
         select(id, null);
-        render();
-        onChange();
+        notifySelect();
       }
     });
 
@@ -483,14 +585,17 @@ window.Editor = (() => {
       const row = e.target.closest('.track-row');
       const track = getTrack(row.dataset.trackId);
       if (!track) return;
+      beginEdit(`row:${track.id}:volume`);
       track.volume = Number(e.target.value);
-      const val = row.querySelector('.vol-val');
-      if (val) val.textContent = Math.round(track.volume * 100);
-      redraw();
+      syncVolumeUI(track);
+      liveTrack(track);
     });
 
     trackListEl.addEventListener('change', (e) => {
-      if (e.target.dataset.act === 'vol') onChange();
+      if (e.target.dataset.act === 'vol') {
+        endEdit();
+        onChange();
+      }
     });
 
     trackListEl.addEventListener('dblclick', (e) => {
@@ -532,33 +637,47 @@ window.Editor = (() => {
 
   function pointerPos(e) {
     const rect = lanes.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    return { x: e.clientX - rect.left + scroll.scrollLeft, y: e.clientY - rect.top };
   }
 
   function onPointerDown(e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.isPrimary === false) return;
     const { x, y } = pointerPos(e);
     const hit = hitTest(x, y);
+
+    // En pantallas táctiles, arrastrar una zona vacía desplaza la línea de tiempo
+    if (e.pointerType === 'touch' && (!hit || !hit.clip)) {
+      drag = {
+        mode: 'pan',
+        clip: null,
+        track: hit ? hit.track : null,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        scrollLeft: scroll.scrollLeft,
+        scrollTop: scroll.scrollTop,
+        moved: false,
+      };
+      return;
+    }
+
     if (!hit) {
       select(null, null);
-      render();
-      onChange();
+      notifySelect();
       return;
     }
     if (!hit.clip) {
       select(hit.track.id, null);
-      render();
-      onChange();
+      notifySelect();
       return;
     }
     select(hit.track.id, hit.clip.id);
-    render();
-    onChange();
+    notifySelect();
     drag = {
       mode: hit.mode,
       clip: hit.clip,
       track: hit.track,
       startX: x,
+      startY: y,
       origStart: hit.clip.start,
       origOffset: hit.clip.offset,
       origDuration: hit.clip.duration,
@@ -568,9 +687,22 @@ window.Editor = (() => {
 
   function onPointerMove(e) {
     if (!drag) return;
-    const { x } = pointerPos(e);
+
+    if (drag.mode === 'pan') {
+      const dx = e.clientX - drag.startClientX;
+      const dy = e.clientY - drag.startClientY;
+      if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+      drag.moved = true;
+      scroll.scrollLeft = Math.max(0, drag.scrollLeft - dx);
+      scroll.scrollTop = Math.max(0, drag.scrollTop - dy);
+      return;
+    }
+
+    const { x, y } = pointerPos(e);
     const dx = x - drag.startX;
-    if (!drag.moved && Math.abs(dx) < 3) return;
+    const dy = y - drag.startY;
+    const dist = drag.mode === 'move' ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.abs(dx);
+    if (!drag.moved && dist < 3) return;
     if (!drag.moved) {
       pushUndo();
       drag.moved = true;
@@ -582,6 +714,15 @@ window.Editor = (() => {
       let ns = Math.max(0, drag.origStart + dt);
       if (E.snapping) ns = snapTime(ns);
       clip.start = ns;
+      // Arrastrar en vertical mueve el clip a otra pista
+      const lane = Math.min(E.tracks.length - 1, Math.max(0, Math.floor(y / LANE_H)));
+      const target = E.tracks[lane];
+      if (target && target !== drag.track) {
+        drag.track.clips = drag.track.clips.filter((c) => c.id !== clip.id);
+        target.clips.push(clip);
+        drag.track = target;
+        select(target.id, clip.id);
+      }
     } else if (drag.mode === 'trimL') {
       const minStart = Math.max(0, drag.origStart - drag.origOffset);
       const maxStart = drag.origStart + drag.origDuration - 0.05;
@@ -605,9 +746,19 @@ window.Editor = (() => {
 
   function onPointerUp() {
     if (!drag) return;
-    const moved = drag.moved;
+    const state = drag;
     drag = null;
-    if (moved) {
+    if (state.mode === 'pan') {
+      // Un toque sin arrastre selecciona la pista o clip bajo el dedo
+      if (!state.moved) {
+        if (state.clip) select(state.track.id, state.clip.id);
+        else if (state.track) select(state.track.id, null);
+        else select(null, null);
+        notifySelect();
+      }
+      return;
+    }
+    if (state.moved) {
       E.tracks.forEach(sortClips);
       render();
       onChange();
@@ -617,19 +768,19 @@ window.Editor = (() => {
   function onWheel(e) {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    const rect = lanes.getBoundingClientRect();
-    const time = (e.clientX - rect.left) / E.pxPerSec;
+    const scrollRect = scroll.getBoundingClientRect();
+    const localX = e.clientX - scrollRect.left;
+    const time = (scroll.scrollLeft + localX) / E.pxPerSec;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     E.pxPerSec = U.clamp(E.pxPerSec * factor, 12, 400);
+    scroll.scrollLeft = Math.max(0, time * E.pxPerSec - localX);
     redraw();
-    const scrollRect = scroll.getBoundingClientRect();
-    scroll.scrollLeft = Math.max(0, time * E.pxPerSec - (e.clientX - scrollRect.left));
   }
 
   function onRulerDown(e) {
     if (Engine.isPlaying()) Engine.stop();
     const rect = ruler.getBoundingClientRect();
-    const seek = (ev) => setPlayhead((ev.clientX - rect.left) / E.pxPerSec);
+    const seek = (ev) => setPlayhead((ev.clientX - rect.left + scroll.scrollLeft) / E.pxPerSec);
     seek(e);
     const move = (ev) => seek(ev);
     const up = () => {
@@ -827,8 +978,10 @@ window.Editor = (() => {
     U.toast('Pista duplicada.', 'success', 1600);
   }
 
-  function setClipProp(key, value) {    const { clip } = selectedClip();
+  function setClipProp(key, value) {
+    const { clip } = selectedClip();
     if (!clip) return;
+    beginEdit(`clip:${clip.id}:${key}`);
     if (key === 'name') clip.name = String(value);
     else clip[key] = Number(value);
     const maxDur = clip.buffer.duration - clip.offset;
@@ -844,17 +997,24 @@ window.Editor = (() => {
   function setTrackProp(key, value) {
     const track = getTrack(E.selected.trackId);
     if (!track) return;
-    if (key === 'volume') track.volume = U.clamp(Number(value), 0, 1);
-    else if (key === 'pan') track.pan = U.clamp(Number(value), -1, 1);
-    else if (key === 'name') track.name = String(value);
-    redraw();
+    beginEdit(`track:${track.id}:${key}`);
+    if (key === 'volume') {
+      track.volume = U.clamp(Number(value), 0, 1);
+      syncVolumeUI(track);
+    } else if (key === 'pan') {
+      track.pan = U.clamp(Number(value), -1, 1);
+    } else if (key === 'name') {
+      track.name = String(value);
+    }
+    liveTrack(track);
   }
 
   function setTrackFx(key, value) {
     const track = getTrack(E.selected.trackId);
     if (!track) return;
+    beginEdit(`fx:${track.id}:${key}`);
     track.fx[key] = Number(value);
-    redraw();
+    liveTrack(track);
   }
 
   const PRESETS = {
@@ -868,8 +1028,9 @@ window.Editor = (() => {
   function applyPreset(name) {
     const track = getTrack(E.selected.trackId);
     if (!track || !PRESETS[name]) return;
+    pushUndo();
     Object.assign(track.fx, PRESETS[name]);
-    redraw();
+    liveTrack(track);
     onChange();
   }
 
@@ -884,8 +1045,24 @@ window.Editor = (() => {
      Teclado
      ===================================================== */
   function onKey(e) {
-    const tag = (e.target.tagName || '').toLowerCase();
-    if (['input', 'textarea', 'select', 'button'].includes(tag)) return;
+    const t = e.target || {};
+    const tag = (t.tagName || '').toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    const key = (e.key || '').toLowerCase();
+    // Con un diálogo abierto, los atajos del editor no deben actuar sobre el proyecto
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+
+    // Guardar funciona también mientras se escribe en un campo
+    if (mod && key === 's') {
+      e.preventDefault();
+      if (E.onSave) E.onSave();
+      return;
+    }
+
+    if (['input', 'textarea', 'select'].includes(tag) || t.isContentEditable) return;
+    /* Un botón enfocado con el teclado merece su Space nativo (accesibilidad) */
+    const ae = document.activeElement;
+    if (ae && ae.tagName === 'BUTTON' && e.code === 'Space' && ae.matches && ae.matches(':focus-visible')) return;
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -902,37 +1079,42 @@ window.Editor = (() => {
       deleteSelected();
       return;
     }
-    if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) {
+    if (key === 's' && !mod) {
       e.preventDefault();
       split();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+    if (mod && key === 's') {
+      e.preventDefault();
+      if (E.onSave) E.onSave();
+      return;
+    }
+    if (mod && key === 'x') {
       e.preventDefault();
       cutSelected();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    if (mod && key === 'c') {
       e.preventDefault();
       copySelected();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+    if (mod && key === 'v') {
       e.preventDefault();
       pasteClip();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    if (mod && key === 'z') {
       e.preventDefault();
       if (e.shiftKey) redo(); else undo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    if (mod && key === 'y') {
       e.preventDefault();
       redo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+    if (mod && key === 'd') {
       e.preventDefault();
       duplicate();
       return;
@@ -988,6 +1170,7 @@ window.Editor = (() => {
 
   async function loadProject(data) {
     if (!data || !Array.isArray(data.tracks)) throw new Error('Proyecto no válido.');
+    if (window.Engine && Engine.isPlaying()) Engine.stop();
 
     function makeBuffer(length, sampleRate, channels) {
       try {
@@ -1030,12 +1213,37 @@ window.Editor = (() => {
     E.tracks = tracks;
     E.bpm = data.bpm || 120;
     E.masterVolume = data.masterVolume ?? 0.9;
-    E.pxPerSec = data.pxPerSec || 70;
+    E.pxPerSec = U.clamp(Number(data.pxPerSec) || 70, 12, 400);
     E.projectName = data.name || 'Sin título';
     E.selected = { trackId: null, clipId: null };
     E.playhead = 0;
     undoStack.length = 0;
     redoStack.length = 0;
+    editKey = null;
+    scroll.scrollLeft = 0;
+    scroll.scrollTop = 0;
+    render();
+    setPlayhead(0);
+    onChange();
+  }
+
+  function newProject() {
+    if (window.Engine && Engine.isPlaying()) Engine.stop();
+    E.tracks = [];
+    E.projectId = null;
+    E.projectName = 'Sin título';
+    E.bpm = 120;
+    E.masterVolume = 0.9;
+    E.pxPerSec = 70;
+    E.playhead = 0;
+    E.selected = { trackId: null, clipId: null };
+    undoStack.length = 0;
+    redoStack.length = 0;
+    editKey = null;
+    scroll.scrollLeft = 0;
+    scroll.scrollTop = 0;
+    addTrack({ name: 'Instrumental', color: COLORS[0] }, true);
+    addTrack({ name: 'Voz', color: COLORS[3] }, true);
     render();
     setPlayhead(0);
     onChange();
@@ -1059,13 +1267,19 @@ window.Editor = (() => {
     lanes.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     lanes.addEventListener('wheel', onWheel, { passive: false });
     ruler.addEventListener('pointerdown', onRulerDown);
     window.addEventListener('keydown', onKey);
 
+    scroll.addEventListener('scroll', onScroll, { passive: true });
     if (trackScroll) {
-      scroll.addEventListener('scroll', () => { trackScroll.scrollTop = scroll.scrollTop; });
+      trackScroll.addEventListener('scroll', () => {
+        if (Math.abs(scroll.scrollTop - trackScroll.scrollTop) > 0.5) scroll.scrollTop = trackScroll.scrollTop;
+      }, { passive: true });
     }
+    if (window.ResizeObserver) new ResizeObserver(() => redraw()).observe(scroll);
+    else window.addEventListener('resize', () => redraw());
 
     bindTrackList();
     addTrack({ name: 'Instrumental', color: COLORS[0] }, true);
@@ -1081,8 +1295,10 @@ window.Editor = (() => {
     split, duplicate, deleteSelected, setClipProp, setTrackProp, setTrackFx,
     cutSelected, copySelected, pasteClip, distributeInLines,
     replaceClipAudio, duplicateTrack,
-    applyPreset, zoom, undo, redo, serialize, loadProject, updatePlayheadVisual: updatePlayheadEl,
-    LANE_H, COLORS,
+    applyPreset, zoom, undo, redo, serialize, loadProject, newProject,
+    beginEdit, endEdit, touch, syncVolumeUI,
+    updatePlayheadVisual: updatePlayheadEl,
+    LANE_H, COLORS, PRESETS,
   });
 
   return E;

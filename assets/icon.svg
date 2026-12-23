@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AURA Studio">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb86b"/>
+      <stop offset="0.55" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#ff5f3d"/>
+    </linearGradient>
+    <radialGradient id="bg" cx="0.82" cy="0.08" r="1.05">
+      <stop offset="0" stop-color="#2b2244"/>
+      <stop offset="1" stop-color="#111318"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="8"/>
+  <text x="256" y="344" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-weight="800" font-size="272" text-anchor="middle" fill="url(#g)">A</text>
+  <g fill="#4dd4ac">
+    <rect x="128" y="416" width="20" height="20" rx="7"/>
+    <rect x="164" y="404" width="20" height="32" rx="7"/>
+    <rect x="200" y="392" width="20" height="44" rx="7"/>
+  </g>
+  <g fill="#ff8a3d">
+    <rect x="236" y="404" width="20" height="32" rx="7"/>
+    <rect x="272" y="388" width="20" height="48" rx="7"/>
+    <rect x="308" y="400" width="20" height="36" rx="7"/>
+    <rect x="344" y="410" width="20" height="26" rx="7"/>
+  </g>
+</svg>
