@@ -186,6 +186,7 @@ button { cursor: pointer; }
   transition: 0.15s;
 }
 .iconbtn:hover { background: #2a2f39; }
+.iconbtn.text { width: auto; padding: 0 10px; font-size: 11px; font-weight: 500; }
 
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 
@@ -749,6 +750,8 @@ button { cursor: pointer; }
 .admin-stats .stat b { font-size: 20px; color: var(--accent); }
 .admin-stats .stat span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
 .admin-toolbar { margin-bottom: 12px; }
+.admin-extra { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.admin-hint { font-size: 10.5px; color: var(--muted); }
 .admin-toolbar input {
   width: 100%;
   background: #0d0e12;
@@ -812,6 +815,8 @@ button { cursor: pointer; }
 .tag { font-size: 8px; letter-spacing: 0.6px; padding: 2px 5px; border-radius: 4px; font-weight: 800; }
 .tag.admin { background: rgba(124, 92, 255, 0.2); color: #b9a8ff; border: 1px solid rgba(124, 92, 255, 0.4); }
 .tag.premium { background: rgba(255, 175, 70, 0.15); color: #ffd08a; border: 1px solid rgba(255, 175, 70, 0.4); }
+.tag.super { background: rgba(255, 215, 107, 0.16); color: #ffe7a8; border: 1px solid rgba(255, 215, 107, 0.5); }
+.au-protected { font-size: 10.5px; color: var(--muted); padding: 5px 0; }
 
 @media (max-width: 720px) {
   .plan-grid { grid-template-columns: 1fr; }

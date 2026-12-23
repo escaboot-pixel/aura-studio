@@ -14,8 +14,10 @@ profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin 
 - **Generar con IA** bases instrumentales en tres estilos: **Trap**, **Reggaetón** y **Romántica**,
   eligiendo BPM, compases y tonalidad. El motor sintetiza batería, 808s, acordes y melodía en tu propio equipo.
 - **Grabar voz** con el micrófono y colocarla en la línea de tiempo donde está el cursor.
-- **Edición por clip**: mover, recortar por ambos extremos, dividir en el cursor, duplicar, eliminar,
-  ganancia, fundidos de entrada/salida y renombrar.
+- **Edición por clip**: mover, recortar por ambos extremos, dividir en el cursor, **cortar/copiar/pegar entre pistas**
+  (Ctrl+X / Ctrl+C / Ctrl+V), duplicar, eliminar, ganancia, fundidos de entrada/salida y renombrar.
+- **Reparto en 3 líneas**: divide un clip (música o voz) en 3 partes iguales y las coloca en 3 pistas consecutivas,
+  manteniendo el orden temporal para editar cada tramo por separado.
 - **Mezcla profesional**: volumen y paneo por pista, M/S, ecualizador de 3 bandas, compresor, saturación,
   reverb, delay y presets (Voz, Batería, Bajo, Master, Limpiar).
 - **Cadena vocal** con un clic (EQ + compresión + reverb + fundidos).
@@ -27,6 +29,16 @@ profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin 
 
 > La primera cuenta creada en el navegador se convierte en administradora. Como no hay servidor,
 > las cuentas y el panel de administrador gestionan los usuarios guardados en ese mismo navegador.
+
+## Roles
+
+- **Usuario**: 3 generaciones de IA gratis al día y puede solicitar el Premium anual.
+- **Administrador**: gestiona planes, límites, solicitudes y mensajes de soporte.
+- **Super administrador**: todo lo anterior más nombrar/retirar administradores y reiniciar límites globales.
+
+La cuenta de super administrador usa el usuario `admn` (la clave está definida en `js/auth.js`).
+⚠️ Al ser una app 100 % cliente, cualquier credencial viaja en el código público y no constituye
+seguridad real. Para producción haría falta un backend con autenticación y pagos.
 
 ## Cómo abrirla
 
@@ -53,6 +65,7 @@ Luego abre <http://localhost:8080>.
 | S | Dividir el clip seleccionado en el cursor |
 | Supr | Eliminar clip (o pista si no hay clip) |
 | Ctrl + D | Duplicar clip |
+| Ctrl + X / C / V | Cortar / copiar / pegar clip en la pista seleccionada |
 | Ctrl + Z / Ctrl + Y | Deshacer / rehacer |
 | Ctrl + rueda | Zoom en la línea de tiempo |
 | Inicio | Ir al principio |

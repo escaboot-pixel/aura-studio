@@ -24,6 +24,7 @@ window.Editor = (() => {
 
   let lanes, lctx, ruler, rctx, content, scroll, playheadEl, hintEl, trackListEl, trackScroll;
   let drag = null;
+  let clipboard = null;
   const undoStack = [];
   const redoStack = [];
 
@@ -705,6 +706,92 @@ window.Editor = (() => {
     onChange();
   }
 
+  /* ---------------- Portapapeles de clips ---------------- */
+  function copySelected() {
+    const { clip } = selectedClip();
+    if (!clip) {
+      U.toast('Selecciona un clip para copiar.', 'info');
+      return;
+    }
+    clipboard = { ...clip };
+    U.toast('Clip copiado. Pégalo en otra línea con Ctrl+V.', 'success', 1800);
+  }
+
+  function cutSelected() {
+    const { clip } = selectedClip();
+    if (!clip) {
+      U.toast('Selecciona un clip para cortar.', 'info');
+      return;
+    }
+    clipboard = { ...clip };
+    deleteSelected();
+    U.toast('Clip cortado. Pégalo en otra línea con Ctrl+V.', 'success', 1800);
+  }
+
+  function pasteClip() {
+    if (!clipboard) {
+      U.toast('No hay nada en el portapapeles.', 'info');
+      return;
+    }
+    if (!E.tracks.length) addTrack({ name: 'Pista 1' });
+    const track = getTrack(E.selected.trackId) || E.tracks[0];
+    pushUndo();
+    const copy = { ...clipboard, id: U.uid('clip'), start: E.playhead, fadeIn: 0, fadeOut: 0 };
+    track.clips.push(copy);
+    sortClips(track);
+    select(track.id, copy.id);
+    render();
+    onChange();
+    U.toast('Clip pegado a la altura del cursor.', 'success', 1400);
+  }
+
+  /**
+   * Divide el clip seleccionado en 3 partes iguales y las coloca en 3 líneas
+   * consecutivas, respetando el orden temporal. Funciona igual con música o voz.
+   */
+  function distributeInLines(count = 3) {
+    const { track, clip } = selectedClip();
+    if (!track || !clip) {
+      U.toast('Selecciona un clip para repartirlo en líneas.', 'info');
+      return;
+    }
+    if (clip.duration < 0.3) {
+      U.toast('El clip es demasiado corto para repartirlo.', 'info');
+      return;
+    }
+    pushUndo();
+    const index = E.tracks.indexOf(track);
+    const partDur = clip.duration / count;
+    const baseStart = clip.start;
+    const baseOffset = clip.offset;
+    const originalName = clip.name;
+    track.clips = track.clips.filter((c) => c.id !== clip.id);
+
+    const parts = [];
+    for (let i = 0; i < count; i++) {
+      let target = E.tracks[index + i];
+      if (!target) target = addTrack({ name: `${originalName} · L${i + 1}` }, true);
+      const part = {
+        ...clip,
+        id: U.uid('clip'),
+        name: `${originalName} · ${i + 1}/${count}`,
+        start: baseStart + i * partDur,
+        offset: baseOffset + i * partDur,
+        duration: partDur,
+        fadeIn: 0,
+        fadeOut: 0,
+      };
+      target.clips.push(part);
+      sortClips(target);
+      parts.push({ track: target, clip: part });
+    }
+
+    select(parts[0].track.id, parts[0].clip.id);
+    render();
+    onChange();
+    U.toast(`Clip repartido en ${count} líneas. Funciona igual con voz o música.`, 'success');
+  }
+
   function setClipProp(key, value) {
     const { clip } = selectedClip();
     if (!clip) return;
@@ -784,6 +871,21 @@ window.Editor = (() => {
     if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       split();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+      e.preventDefault();
+      cutSelected();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      copySelected();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      pasteClip();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -943,6 +1045,7 @@ window.Editor = (() => {
     init, render, redraw, addTrack, removeTrack, toggleTrack, addClip, makeClip,
     select, selectedClip, getTrack, projectEnd, timelineDuration, setPlayhead,
     split, duplicate, deleteSelected, setClipProp, setTrackProp, setTrackFx,
+    cutSelected, copySelected, pasteClip, distributeInLines,
     applyPreset, zoom, undo, redo, serialize, loadProject, updatePlayheadVisual: updatePlayheadEl,
     LANE_H, COLORS,
   });

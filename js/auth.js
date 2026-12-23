@@ -6,6 +6,7 @@ window.Auth = (() => {
   const SKEY = 'aura_session_v1';
   const GKEY = 'aura_guest_usage_v1';
   const PEPPER = '::aura-studio';
+  const SUPER = { username: 'admn', password: '@Pro.2026***', name: 'Super Administrador', email: 'admn@aura.local' };
   const FREE_LIMIT = 3;
   const PREMIUM_DAYS = 365;
   const DAY = 86400000;
@@ -48,7 +49,7 @@ window.Auth = (() => {
       const after = `${u.role}|${u.plan}|${u.usage ? u.usage.date : ''}|${Array.isArray(u.notes)}|${Array.isArray(u.requests)}`;
       if (before !== after) changed = true;
     });
-    if (list.length && !list.some((u) => u.role === 'admin')) {
+    if (list.length && !list.some((u) => u.role === 'admin' || u.role === 'superadmin')) {
       list[0].role = 'admin';
       changed = true;
     }
@@ -67,7 +68,11 @@ window.Auth = (() => {
   }
 
   function isAdmin(u = current()) {
-    return !!u && u.role === 'admin';
+    return !!u && (u.role === 'admin' || u.role === 'superadmin');
+  }
+
+  function isSuperAdmin(u = current()) {
+    return !!u && u.role === 'superadmin';
   }
 
   function setSession(email) {
@@ -96,7 +101,7 @@ window.Auth = (() => {
       email,
       pass: await U.sha256(pass + PEPPER),
       created: Date.now(),
-      role: list.some((u) => u.role === 'admin') ? 'user' : 'admin',
+      role: list.some((u) => u.role === 'admin' || u.role === 'superadmin') ? 'user' : 'admin',
       plan: 'free',
       premiumUntil: null,
       usage: { date: todayKey(), count: 0 },
@@ -110,11 +115,46 @@ window.Auth = (() => {
     return user;
   }
 
-  async function login(email, pass) {
-    email = (email || '').trim().toLowerCase();
+  async function login(identifier, pass) {
+    identifier = (identifier || '').trim();
+
+    // ---- Cuenta de super administrador (usuario: admn) ----
+    if (identifier.toLowerCase() === SUPER.username) {
+      if (pass !== SUPER.password) throw new Error('Contraseña incorrecta.');
+      const list = migrate();
+      let user = list.find((u) => u.username === SUPER.username);
+      if (!user) {
+        user = {
+          id: U.uid('usr'),
+          name: SUPER.name,
+          email: SUPER.email,
+          username: SUPER.username,
+          pass: await U.sha256(pass + PEPPER),
+          created: Date.now(),
+          role: 'superadmin',
+          plan: 'premium',
+          premiumUntil: null,
+          usage: { date: todayKey(), count: 0 },
+          notes: [],
+          requests: [],
+        };
+        list.push(user);
+      } else {
+        user.role = 'superadmin';
+        user.plan = 'premium';
+        user.premiumUntil = null;
+      }
+      saveUsers(list);
+      currentEmail = user.email;
+      setSession(user.email);
+      return user;
+    }
+
+    // ---- Cuenta normal por email ----
+    const email = identifier.toLowerCase();
     const list = migrate();
     const user = list.find((u) => u.email === email);
-    if (!user) throw new Error('No existe una cuenta con ese email.');
+    if (!user) throw new Error('No existe una cuenta con ese email o usuario.');
     const hash = await U.sha256((pass || '') + PEPPER);
     if (hash !== user.pass) throw new Error('Contraseña incorrecta.');
     currentEmail = email;
@@ -169,6 +209,10 @@ window.Auth = (() => {
     if (!isAdmin()) throw new Error('Solo el administrador puede hacer esto.');
   }
 
+  function requireSuperAdmin() {
+    if (!isSuperAdmin()) throw new Error('Solo el super administrador puede hacer esto.');
+  }
+
   function listUsers() {
     return users().map((u) => {
       const { pass, ...rest } = normalize(u);
@@ -204,8 +248,31 @@ window.Auth = (() => {
 
   function deleteUser(email) {
     requireAdmin();
-    saveUsers(users().filter((u) => u.email !== email));
+    const list = users();
+    const target = list.find((u) => u.email === email);
+    if (!target) return;
+    if (target.role === 'superadmin') throw new Error('La cuenta de super administrador no se puede eliminar.');
+    if (target.role === 'admin' && !isSuperAdmin()) throw new Error('Solo el super administrador puede eliminar a otro administrador.');
+    saveUsers(list.filter((u) => u.email !== email));
     if (currentEmail === email) logout();
+  }
+
+  function setRole(email, role) {
+    requireSuperAdmin();
+    const list = users();
+    const u = list.find((x) => x.email === email);
+    if (!u) return;
+    if (u.role === 'superadmin') throw new Error('No puedes cambiar el rol del super administrador.');
+    u.role = role === 'admin' ? 'admin' : 'user';
+    saveUsers(list);
+  }
+
+  function resetAllUsage() {
+    requireSuperAdmin();
+    const list = users();
+    list.forEach((u) => { u.usage = { date: todayKey(), count: 0 }; });
+    saveUsers(list);
+    localStorage.removeItem(GKEY);
   }
 
   function addNote(email, text) {
@@ -266,10 +333,10 @@ window.Auth = (() => {
     FREE_LIMIT,
     PREMIUM_DAYS,
     get current() { return current(); },
-    todayKey, isPremium, isAdmin,
+    todayKey, isPremium, isAdmin, isSuperAdmin,
     register, login, logout, restore,
     getQuota, canGenerate, registerGeneration,
-    listUsers, setPremium, resetUsage, deleteUser, addNote,
+    listUsers, setPremium, resetUsage, deleteUser, addNote, setRole, resetAllUsage,
     requestPremium, pendingRequests, resolveRequest,
   };
 })();

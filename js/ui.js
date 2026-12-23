@@ -124,6 +124,10 @@
     $('#btnAddTrack').addEventListener('click', () => Editor.addTrack());
     $('#btnAddTrack2').addEventListener('click', () => Editor.addTrack());
     $('#btnSplit').addEventListener('click', () => Editor.split());
+    $('#btnCut').addEventListener('click', () => Editor.cutSelected());
+    $('#btnCopy').addEventListener('click', () => Editor.copySelected());
+    $('#btnPaste').addEventListener('click', () => Editor.pasteClip());
+    $('#btnThreeLines').addEventListener('click', () => Editor.distributeInLines(3));
     $('#btnDuplicate').addEventListener('click', () => Editor.duplicate());
     $('#btnDelete').addEventListener('click', () => Editor.deleteSelected());
     $('#btnUndo').addEventListener('click', () => Editor.undo());
@@ -705,12 +709,30 @@
     const users = Auth.listUsers();
     const pending = Auth.pendingRequests();
     const today = Auth.todayKey();
+    const viewerIsSuper = Auth.isSuperAdmin();
+
+    const title = $('#adminTitle');
+    if (title) title.textContent = viewerIsSuper ? 'Panel de super administrador' : 'Panel de administrador';
 
     $('#adminStats').innerHTML = `
       <div class="stat"><b>${users.length}</b><span>Usuarios</span></div>
       <div class="stat"><b>${users.filter((u) => Auth.isPremium(u)).length}</b><span>Premium</span></div>
       <div class="stat"><b>${users.reduce((n, u) => n + (u.usage && u.usage.date === today ? u.usage.count : 0), 0)}</b><span>Generaciones hoy</span></div>
       <div class="stat"><b>${pending.length}</b><span>Solicitudes</span></div>`;
+
+    $('#adminExtra').innerHTML = viewerIsSuper
+      ? `<button class="btn" id="btnResetAll">Reiniciar límites de todos</button>
+         <span class="admin-hint">Como super admin puedes nombrar o retirar administradores.</span>`
+      : '';
+    const resetAll = $('#btnResetAll');
+    if (resetAll) {
+      resetAll.addEventListener('click', () => {
+        Auth.resetAllUsage();
+        renderAdmin();
+        onAuth();
+        U.toast('Límites reiniciados para todos los usuarios.', 'success');
+      });
+    }
 
     $('#adminRequests').innerHTML = `
       <h3>Solicitudes de Premium</h3>
@@ -729,32 +751,37 @@
 
     const search = ($('#adminSearch').value || '').trim().toLowerCase();
     const filtered = users.filter((u) =>
-      !search || u.name.toLowerCase().includes(search) || u.email.toLowerCase().includes(search));
+      !search || (u.name || '').toLowerCase().includes(search) || u.email.toLowerCase().includes(search));
 
     $('#adminUsers').innerHTML = `
       <h3>Usuarios (${filtered.length})</h3>
       ${filtered.length ? filtered.map((u) => {
         const premium = Auth.isPremium(u);
         const used = u.usage && u.usage.date === today ? u.usage.count : 0;
+        const targetIsSuper = u.role === 'superadmin';
+        const canDelete = !targetIsSuper && (u.role !== 'admin' || viewerIsSuper);
+        const tag = targetIsSuper
+          ? '<span class="tag super">SUPER ADMIN</span>'
+          : u.role === 'admin' ? '<span class="tag admin">ADMIN</span>' : '';
+        const actions = targetIsSuper
+          ? '<span class="au-protected">🔒 Cuenta protegida</span>'
+          : `
+            ${viewerIsSuper ? `<button class="btn" data-role="${u.email}" data-next="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Quitar admin' : 'Hacer admin'}</button>` : ''}
+            <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : Auth.PREMIUM_DAYS}">${premium ? 'Quitar Premium' : '+1 año Premium'}</button>
+            <button class="btn" data-reset="${u.email}">Reiniciar límite</button>
+            <button class="btn" data-note="${u.email}">Mensaje de soporte</button>
+            ${canDelete ? `<button class="btn danger" data-del="${u.email}">Eliminar</button>` : ''}`;
         return `
           <div class="admin-user">
             <div class="au-main">
               <div class="au-avatar">${U.esc((u.name || '?').charAt(0).toUpperCase())}</div>
               <div class="au-info">
-                <b>${U.esc(u.name)}
-                  ${u.role === 'admin' ? '<span class="tag admin">ADMIN</span>' : ''}
-                  ${premium ? '<span class="tag premium">PREMIUM</span>' : ''}
-                </b>
+                <b>${U.esc(u.name)} ${tag} ${premium ? '<span class="tag premium">PREMIUM</span>' : ''}</b>
                 <small>${U.esc(u.email)} · alta ${U.fmtDate(u.created)}</small>
                 <small>${used} generación(es) hoy${premium && u.premiumUntil ? ' · premium hasta ' + new Date(u.premiumUntil).toLocaleDateString('es') : ''}</small>
               </div>
             </div>
-            <div class="au-actions">
-              <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : Auth.PREMIUM_DAYS}">${premium ? 'Quitar Premium' : '+1 año Premium'}</button>
-              <button class="btn" data-reset="${u.email}">Reiniciar límite</button>
-              <button class="btn" data-note="${u.email}">Mensaje de soporte</button>
-              <button class="btn danger" data-del="${u.email}">Eliminar</button>
-            </div>
+            <div class="au-actions">${actions}</div>
           </div>`;
       }).join('') : '<div class="empty-projects">Sin resultados.</div>'}`;
   }
@@ -780,6 +807,9 @@
             Auth.addNote(d.note, text.trim());
             U.toast('Mensaje enviado al usuario.', 'success');
           }
+        } else if (d.role) {
+          Auth.setRole(d.role, d.next);
+          U.toast(d.next === 'admin' ? 'Rol de administrador otorgado.' : 'Rol de administrador retirado.', 'success');
         } else if (d.del) {
           if (!confirm(`¿Eliminar la cuenta ${d.del}?`)) return;
           Auth.deleteUser(d.del);
