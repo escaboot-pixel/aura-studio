@@ -36,7 +36,7 @@ profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin 
 - **Administrador**: gestiona planes, límites, solicitudes y mensajes de soporte.
 - **Super administrador**: todo lo anterior más nombrar/retirar administradores y reiniciar límites globales.
 
-La cuenta de super administrador usa el usuario `admn` (la clave está definida en `js/auth.js`).
+La cuenta de super administrador usa el usuario `admin` (la clave está definida en `js/auth.js`).
 ⚠️ Al ser una app 100 % cliente, cualquier credencial viaja en el código público y no constituye
 seguridad real. Para producción haría falta un backend con autenticación y pagos.
 

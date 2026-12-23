@@ -6,7 +6,7 @@ window.Auth = (() => {
   const SKEY = 'aura_session_v1';
   const GKEY = 'aura_guest_usage_v1';
   const PEPPER = '::aura-studio';
-  const SUPER = { username: 'admn', password: '@Pro.2026***', name: 'Super Administrador', email: 'admn@aura.local' };
+  const SUPER = { username: 'admin', password: '@Pro.2026***', name: 'Super Administrador', email: 'admin@aura.local' };
   const FREE_LIMIT = 3;
   const PREMIUM_DAYS = 365;
   const DAY = 86400000;
@@ -49,6 +49,13 @@ window.Auth = (() => {
       const after = `${u.role}|${u.plan}|${u.usage ? u.usage.date : ''}|${Array.isArray(u.notes)}|${Array.isArray(u.requests)}`;
       if (before !== after) changed = true;
     });
+    // Migración del antiguo super administrador "admn" a "admin"
+    const legacySuper = list.find((u) => u.username === 'admn');
+    if (legacySuper && !list.some((u) => u.username === 'admin')) {
+      legacySuper.username = 'admin';
+      if (legacySuper.email === 'admn@aura.local') legacySuper.email = 'admin@aura.local';
+      changed = true;
+    }
     if (list.length && !list.some((u) => u.role === 'admin' || u.role === 'superadmin')) {
       list[0].role = 'admin';
       changed = true;
@@ -82,8 +89,19 @@ window.Auth = (() => {
   }
 
   function restore() {
-    currentEmail = localStorage.getItem(SKEY) || sessionStorage.getItem(SKEY) || null;
-    return current();
+    const email = localStorage.getItem(SKEY) || sessionStorage.getItem(SKEY) || null;
+    if (!email) {
+      currentEmail = null;
+      return null;
+    }
+    let target = users().find((u) => u.email === email);
+    // Sesión antigua del super admin "admn"
+    if (!target && email === 'admn@aura.local') {
+      target = users().find((u) => u.username === 'admin');
+      if (target) localStorage.setItem(SKEY, target.email);
+    }
+    currentEmail = target ? target.email : null;
+    return target ? normalize(target) : null;
   }
 
   async function register({ name, email, pass }) {
@@ -118,7 +136,7 @@ window.Auth = (() => {
   async function login(identifier, pass) {
     identifier = (identifier || '').trim();
 
-    // ---- Cuenta de super administrador (usuario: admn) ----
+    // ---- Cuenta de super administrador (usuario: admin) ----
     if (identifier.toLowerCase() === SUPER.username) {
       if (pass !== SUPER.password) throw new Error('Contraseña incorrecta.');
       const list = migrate();
