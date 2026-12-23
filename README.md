@@ -3,6 +3,10 @@
 Estación de producción y edición musical en el navegador, inspirada en la experiencia de un DAW
 profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin subir tu audio a ningún sitio.
 
+## Demo en vivo
+
+🌐 **https://escaboot-pixel.github.io/aura-studio/**
+
 ## Funciones
 
 - **Editor multipista** con línea de tiempo, regla de compases, zoom, ajuste a la rejilla y cursor reproducible.
