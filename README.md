@@ -1,0 +1,69 @@
+# AURA Studio 🎛️
+
+Estación de producción y edición musical en el navegador, inspirada en la experiencia de un DAW
+profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin subir tu audio a ningún sitio.
+
+## Funciones
+
+- **Editor multipista** con línea de tiempo, regla de compases, zoom, ajuste a la rejilla y cursor reproducible.
+- **Subir pistas** de audio (WAV, MP3, OGG, M4A… lo que soporte tu navegador).
+- **Generar con IA** bases instrumentales en tres estilos: **Trap**, **Reggaetón** y **Romántica**,
+  eligiendo BPM, compases y tonalidad. El motor sintetiza batería, 808s, acordes y melodía en tu propio equipo.
+- **Grabar voz** con el micrófono y colocarla en la línea de tiempo donde está el cursor.
+- **Edición por clip**: mover, recortar por ambos extremos, dividir en el cursor, duplicar, eliminar,
+  ganancia, fundidos de entrada/salida y renombrar.
+- **Mezcla profesional**: volumen y paneo por pista, M/S, ecualizador de 3 bandas, compresor, saturación,
+  reverb, delay y presets (Voz, Batería, Bajo, Master, Limpiar).
+- **Cadena vocal** con un clic (EQ + compresión + reverb + fundidos).
+- **Exportar la mezcla a WAV** 44.1 kHz / 16 bits estéreo con todos los efectos aplicados.
+- **Cuentas locales** y **guardado de proyectos** (con su audio) en el almacenamiento del navegador.
+- **Deshacer / rehacer** y atajos de teclado.
+
+## Cómo abrirla
+
+Opción rápida: abre `index.html` con doble clic en Chrome, Edge o Firefox.
+
+Opción recomendada (para micrófono, cuentas y guardado sin restricciones):
+
+```bash
+# desde esta carpeta
+python -m http.server 8080
+# o
+npx serve .
+```
+
+Luego abre <http://localhost:8080>.
+
+> El micrófono y algunas APIs necesitan un contexto seguro (`localhost` o HTTPS).
+
+## Atajos
+
+| Tecla | Acción |
+| --- | --- |
+| Espacio | Reproducir / pausar |
+| S | Dividir el clip seleccionado en el cursor |
+| Supr | Eliminar clip (o pista si no hay clip) |
+| Ctrl + D | Duplicar clip |
+| Ctrl + Z / Ctrl + Y | Deshacer / rehacer |
+| Ctrl + rueda | Zoom en la línea de tiempo |
+| Inicio | Ir al principio |
+| ← / → | Mover el clip seleccionado (Shift = 1 s) |
+
+## Estructura
+
+```
+index.html        Interfaz principal
+css/style.css     Tema visual oscuro
+js/util.js        Utilidades: WAV, peaks, hash, IndexedDB, toasts
+js/auth.js        Registro / inicio de sesión local
+js/generator.js   Motor generativo de bases (Web Audio)
+js/engine.js      Reproducción, mezcla, exportación y grabación
+js/editor.js      Estado del proyecto, lienzo, clips y edición
+js/ui.js          Conexión de la interfaz con el editor
+```
+
+## Notas
+
+- Cuentas y proyectos se guardan **en este navegador** (localStorage / IndexedDB). No hay nube.
+- La "IA" genera la música con algoritmos de síntesis y patrones en el dispositivo; no requiere conexión.
+- Formatos de grabación: los que soporte tu navegador (WebM/Opus en Chrome/Edge/Firefox, MP4 en Safari).

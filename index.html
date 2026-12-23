@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AURA Studio · Producción musical en tu navegador</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- ================= TOPBAR ================= -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">A</div>
+        <div class="brand-text">
+          <h1>AURA <span>Studio</span></h1>
+          <small>Producción · Edición · IA</small>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="btnRewind" class="tbtn" title="Ir al inicio (Inicio)">⏮</button>
+        <button id="btnPlay" class="tbtn play" title="Reproducir / Pausar (Espacio)">▶</button>
+        <button id="btnStop" class="tbtn" title="Detener">■</button>
+        <button id="btnRecord" class="tbtn rec" title="Grabar voz">●</button>
+        <div class="timecode" id="timecode">00:00.000</div>
+        <div class="mini-field">
+          <label for="bpmInput">BPM</label>
+          <input id="bpmInput" type="number" min="40" max="220" value="120" />
+        </div>
+        <div class="mini-field master-field">
+          <label for="masterVol">Master</label>
+          <input id="masterVol" type="range" min="0" max="1" step="0.01" value="0.9" />
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnOpen" class="btn ghost" title="Abrir proyecto guardado">Abrir</button>
+        <button id="btnSave" class="btn ghost" title="Guardar proyecto">Guardar</button>
+        <button id="btnExport" class="btn ghost" title="Exportar mezcla WAV">Exportar</button>
+        <button id="btnAccount" class="btn account">Crear cuenta</button>
+      </div>
+    </header>
+
+    <!-- ================= TOOLBAR ================= -->
+    <div class="toolbar">
+      <div class="group">
+        <button id="btnUpload" class="btn">⬆ Subir pista</button>
+        <button id="btnGenerate" class="btn accent">✨ Generar con IA</button>
+        <button id="btnRecordTop" class="btn">🎙 Grabar voz</button>
+        <button id="btnAddTrack" class="btn ghost">＋ Pista</button>
+      </div>
+      <div class="group">
+        <button id="btnSplit" class="iconbtn" title="Dividir en el cursor (S)">✂</button>
+        <button id="btnDuplicate" class="iconbtn" title="Duplicar clip (Ctrl+D)">⧉</button>
+        <button id="btnDelete" class="iconbtn" title="Eliminar clip (Supr)">🗑</button>
+        <span class="sep"></span>
+        <button id="btnUndo" class="iconbtn" title="Deshacer (Ctrl+Z)">↶</button>
+        <button id="btnRedo" class="iconbtn" title="Rehacer (Ctrl+Y)">↷</button>
+        <span class="sep"></span>
+        <label class="snap"><input type="checkbox" id="snapChk" checked /> Ajustar</label>
+        <button id="btnZoomOut" class="iconbtn" title="Alejar">−</button>
+        <span id="zoomLabel" class="zoom-label">100%</span>
+        <button id="btnZoomIn" class="iconbtn" title="Acercar">+</button>
+      </div>
+    </div>
+
+    <!-- ================= WORKSPACE ================= -->
+    <main class="workspace">
+      <aside class="tracks-panel">
+        <div class="panel-head">
+          <span>PISTAS</span>
+          <button id="btnAddTrack2" class="mini-add" title="Añadir pista">＋</button>
+        </div>
+        <div class="track-scroll" id="trackScroll">
+          <div class="ruler-spacer"></div>
+          <div id="trackList" class="track-list"></div>
+        </div>
+      </aside>
+
+      <section class="timeline-panel">
+        <div class="timeline-scroll" id="timelineScroll">
+          <div class="timeline-content" id="timelineContent">
+            <canvas id="rulerCanvas"></canvas>
+            <div class="lanes-wrap" id="lanesWrap">
+              <canvas id="lanesCanvas"></canvas>
+            </div>
+            <div class="playhead" id="playhead"><div class="ph-cap"></div></div>
+          </div>
+        </div>
+        <div class="empty-hint" id="emptyHint">
+          <div class="eh-icon">🎛️</div>
+          <b>Tu estudio está listo</b>
+          <span>Sube una pista de audio o genera una base con IA para empezar a producir.</span>
+        </div>
+      </section>
+
+      <aside class="inspector">
+        <div class="panel-head"><span>INSPECTOR</span></div>
+        <div id="inspectorBody" class="inspector-body"></div>
+      </aside>
+    </main>
+
+    <!-- ================= STATUS ================= -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span class="dot"></span>
+        <label for="projectNameInput">Proyecto:</label>
+        <input id="projectNameInput" value="Sin título" spellcheck="false" />
+        <span id="saveState" class="save-state">sin guardar</span>
+      </div>
+      <div class="status-right">
+        <span id="statusInfo">4 pistas · 0 clips</span>
+        <span class="sep-dot">·</span>
+        <span>44.1 kHz</span>
+        <span class="sep-dot">·</span>
+        <span>Estéreo</span>
+        <span class="sep-dot">·</span>
+        <span>Web Audio</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ================= ACCOUNT MENU ================= -->
+  <div class="account-menu hidden" id="accountMenu">
+    <div class="am-head" id="amHead"></div>
+    <button id="amProjects">📁 Mis proyectos</button>
+    <button id="amLogout">↪ Cerrar sesión</button>
+  </div>
+
+  <!-- ================= AUTH MODAL ================= -->
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal auth-modal">
+      <button class="modal-close" data-close>×</button>
+      <div class="auth-hero">
+        <div class="logo big">A</div>
+        <h2>Bienvenido a AURA Studio</h2>
+        <p class="muted">Crea tu cuenta para guardar tus proyectos y tus mezclas.</p>
+      </div>
+      <div class="tabs">
+        <button data-tab="login" class="active">Iniciar sesión</button>
+        <button data-tab="register">Crear cuenta</button>
+      </div>
+      <form id="loginForm" class="auth-form">
+        <label>Email<input type="email" name="email" required autocomplete="email" placeholder="tu@email.com" /></label>
+        <label>Contraseña<input type="password" name="pass" required minlength="4" autocomplete="current-password" placeholder="••••••••" /></label>
+        <button class="btn accent wide" type="submit">Entrar</button>
+        <button type="button" class="link" id="guestBtn">Continuar como invitado</button>
+      </form>
+      <form id="registerForm" class="auth-form hidden">
+        <label>Nombre<input name="name" required autocomplete="name" placeholder="Tu nombre" /></label>
+        <label>Email<input type="email" name="email" required autocomplete="email" placeholder="tu@email.com" /></label>
+        <label>Contraseña<input type="password" name="pass" required minlength="4" autocomplete="new-password" placeholder="Mínimo 4 caracteres" /></label>
+        <label>Repetir contraseña<input type="password" name="pass2" required minlength="4" autocomplete="new-password" placeholder="••••••••" /></label>
+        <button class="btn accent wide" type="submit">Crear mi cuenta</button>
+        <p class="tiny muted">Tus datos se guardan localmente en este navegador.</p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= GENERATE MODAL ================= -->
+  <div class="modal-backdrop hidden" id="generateModal">
+    <div class="modal gen-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Generar con IA</h2>
+      <p class="muted">Elige un estilo y el motor generará una base lista para editar.</p>
+      <div class="style-grid" id="styleGrid">
+        <button class="style-card active" data-style="trap"><span class="emoji">🔥</span><b>Trap</b><small>808s, hats rápidos, oscuro</small></button>
+        <button class="style-card" data-style="reggaeton"><span class="emoji">🌴</span><b>Reggaetón</b><small>Dembow, perreo, cálido</small></button>
+        <button class="style-card" data-style="romantica"><span class="emoji">💜</span><b>Romántica</b><small>Piano suave, balada</small></button>
+      </div>
+      <div class="gen-options">
+        <label>BPM<input id="genBpm" type="number" value="140" min="60" max="180" /></label>
+        <label>Compases
+          <select id="genBars">
+            <option value="4">4</option>
+            <option value="8" selected>8</option>
+            <option value="16">16</option>
+          </select>
+        </label>
+        <label>Tonalidad
+          <select id="genKey">
+            <option value="A">A</option>
+            <option value="C">C</option>
+            <option value="D">D</option>
+            <option value="E">E</option>
+            <option value="F">F</option>
+            <option value="G">G</option>
+          </select>
+        </label>
+      </div>
+      <div class="gen-progress hidden" id="genProgress"><div class="spinner"></div> Generando base…</div>
+      <button class="btn accent wide" id="btnDoGenerate">✨ Generar pista</button>
+    </div>
+  </div>
+
+  <!-- ================= EXPORT MODAL ================= -->
+  <div class="modal-backdrop hidden" id="exportModal">
+    <div class="modal small-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Exportar mezcla</h2>
+      <p class="muted">Se renderizará la mezcla completa (con efectos y volumen) a un archivo WAV de alta calidad.</p>
+      <label class="field">Nombre del archivo<input id="exportName" value="aura-mezcla" spellcheck="false" /></label>
+      <div class="export-info" id="exportInfo"></div>
+      <button class="btn accent wide" id="btnDoExport">⬇ Exportar WAV</button>
+    </div>
+  </div>
+
+  <!-- ================= PROJECTS MODAL ================= -->
+  <div class="modal-backdrop hidden" id="projectsModal">
+    <div class="modal projects-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Mis proyectos</h2>
+      <p class="muted">Los proyectos se guardan en este navegador con su audio.</p>
+      <div id="projectsList" class="projects-list"></div>
+    </div>
+  </div>
+
+  <!-- ================= RECORD MODAL ================= -->
+  <div class="modal-backdrop hidden" id="recordModal">
+    <div class="modal record-modal">
+      <div class="rec-dot"></div>
+      <h2>Grabando voz…</h2>
+      <div class="rec-time" id="recTime">00:00</div>
+      <p class="muted">La reproducción está activa. Habla cerca del micrófono.</p>
+      <button class="btn danger wide" id="btnStopRecord">■ Detener grabación</button>
+    </div>
+  </div>
+
+  <input type="file" id="fileInput" accept="audio/*" multiple hidden />
+
+  <script src="js/util.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/generator.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
