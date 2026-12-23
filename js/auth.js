@@ -7,6 +7,7 @@ window.Auth = (() => {
   const GKEY = 'aura_guest_usage_v1';
   const PEPPER = '::aura-studio';
   const FREE_LIMIT = 3;
+  const PREMIUM_DAYS = 365;
   const DAY = 86400000;
 
   let currentEmail = null;
@@ -253,7 +254,7 @@ window.Auth = (() => {
     if (approve) {
       const base = u.plan === 'premium' && u.premiumUntil && u.premiumUntil > Date.now() ? u.premiumUntil : Date.now();
       u.plan = 'premium';
-      u.premiumUntil = base + 30 * DAY;
+      u.premiumUntil = base + PREMIUM_DAYS * DAY;
     }
     saveUsers(list);
   }
@@ -263,6 +264,7 @@ window.Auth = (() => {
 
   return {
     FREE_LIMIT,
+    PREMIUM_DAYS,
     get current() { return current(); },
     todayKey, isPremium, isAdmin,
     register, login, logout, restore,

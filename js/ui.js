@@ -660,6 +660,13 @@
       ? '<h3>Mensajes de soporte</h3>' + notes.slice().reverse().map((n) =>
         `<div class="support-msg"><p>${U.esc(n.text)}</p><small>${U.fmtDate(n.at)}</small></div>`).join('')
       : '';
+
+    const ref = $('#premiumRef');
+    if (ref) {
+      const pending = !!user && user.requests.some((r) => r.status === 'pending');
+      ref.classList.toggle('hidden', !user || premium || pending);
+      ref.value = '';
+    }
   }
 
   function bindPremium() {
@@ -673,7 +680,9 @@
       }
       if (btn.dataset.mode !== 'request') return;
       try {
-        Auth.requestPremium();
+        const ref = $('#premiumRef');
+        const note = ref && ref.value.trim() ? ` · Ref. pago: ${ref.value.trim()}` : '';
+        Auth.requestPremium(`Solicitud de Premium anual (S/ 10)${note}`);
         renderPremium();
         U.toast('Solicitud enviada. El administrador la revisará.', 'success');
       } catch (err) {
@@ -710,9 +719,10 @@
           <div>
             <b>${U.esc(r.name)}</b>
             <small>${U.esc(r.email)} · ${U.fmtDate(r.at)}</small>
+            <div class="req-msg">${U.esc(r.message || '')}</div>
           </div>
           <div class="req-actions">
-            <button class="btn accent" data-approve="${r.email}|${r.id}">Aprobar 30 días</button>
+            <button class="btn accent" data-approve="${r.email}|${r.id}">Aprobar 1 año</button>
             <button class="btn" data-reject="${r.email}|${r.id}">Rechazar</button>
           </div>
         </div>`).join('') : '<div class="empty-projects">No hay solicitudes pendientes.</div>'}`;
@@ -740,7 +750,7 @@
               </div>
             </div>
             <div class="au-actions">
-              <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : 30}">${premium ? 'Quitar Premium' : '+30 días Premium'}</button>
+              <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : Auth.PREMIUM_DAYS}">${premium ? 'Quitar Premium' : '+1 año Premium'}</button>
               <button class="btn" data-reset="${u.email}">Reiniciar límite</button>
               <button class="btn" data-note="${u.email}">Mensaje de soporte</button>
               <button class="btn danger" data-del="${u.email}">Eliminar</button>
@@ -760,7 +770,7 @@
         if (d.premium) {
           const days = Number(d.days);
           Auth.setPremium(d.premium, days);
-          U.toast(days > 0 ? 'Premium activado por 30 días.' : 'Premium retirado.', 'success');
+          U.toast(days > 0 ? 'Premium activado por 1 año.' : 'Premium retirado.', 'success');
         } else if (d.reset) {
           Auth.resetUsage(d.reset);
           U.toast('Límite diario reiniciado.', 'success');
@@ -792,7 +802,7 @@
       try {
         const approve = !!btn.dataset.approve;
         Auth.resolveRequest(email, id, approve);
-        U.toast(approve ? 'Premium aprobado por 30 días.' : 'Solicitud rechazada.', 'success');
+        U.toast(approve ? 'Premium aprobado por 1 año.' : 'Solicitud rechazada.', 'success');
         renderAdmin();
         onAuth();
       } catch (err) {

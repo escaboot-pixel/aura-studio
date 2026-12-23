@@ -21,8 +21,8 @@ profesional tipo Adobe Audition. Funciona 100% en el cliente: sin servidor, sin 
 - **Cadena vocal** con un clic (EQ + compresión + reverb + fundidos).
 - **Exportar la mezcla a WAV** 44.1 kHz / 16 bits estéreo con todos los efectos aplicados.
 - **Cuentas locales** y **guardado de proyectos** (con su audio) en el almacenamiento del navegador.
-- **Planes y administrador**: 3 generaciones de IA gratis al día, plan **Premium** ilimitado, panel de administrador
-  para dar/quitar Premium, reiniciar límites, gestionar solicitudes y enviar mensajes de soporte.
+- **Planes y administrador**: 3 generaciones de IA gratis al día, plan **Premium** ilimitado por **S/ 10 al año**,
+  panel de administrador para dar/quitar Premium, reiniciar límites, gestionar solicitudes y enviar mensajes de soporte.
 - **Deshacer / rehacer** y atajos de teclado.
 
 > La primera cuenta creada en el navegador se convierte en administradora. Como no hay servidor,

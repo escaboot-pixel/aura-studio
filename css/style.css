@@ -701,6 +701,17 @@ button { cursor: pointer; }
 .plan-card .price small { font-size: 11px; color: var(--muted); font-weight: 400; }
 .plan-card ul { margin: 2px 0 6px; padding-left: 16px; color: var(--muted); font-size: 11.5px; line-height: 1.75; }
 .plan-card .btn { margin-top: auto; }
+.premium-ref {
+  width: 100%;
+  background: #0d0e12;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  outline: none;
+  font-size: 11px;
+}
+.premium-ref:focus { border-color: rgba(255, 138, 61, 0.55); }
 .plan-status { font-size: 11px; color: var(--muted); text-align: center; min-height: 15px; }
 .ribbon {
   position: absolute; top: -9px; right: 14px;
@@ -768,6 +779,7 @@ button { cursor: pointer; }
 }
 .admin-request b { display: block; font-size: 12.5px; }
 .admin-request small { color: var(--muted); font-size: 10.5px; }
+.req-msg { color: #c8cddb; font-size: 11px; margin-top: 4px; }
 .req-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 .req-actions .btn { padding: 6px 9px; font-size: 11px; }
 
