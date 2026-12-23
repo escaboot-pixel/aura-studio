@@ -38,6 +38,7 @@
         <button id="btnOpen" class="btn ghost" title="Abrir proyecto guardado">Abrir</button>
         <button id="btnSave" class="btn ghost" title="Guardar proyecto">Guardar</button>
         <button id="btnExport" class="btn ghost" title="Exportar mezcla WAV">Exportar</button>
+        <span id="planBadge" class="plan-badge hidden">⭐ PREMIUM</span>
         <button id="btnAccount" class="btn account">Crear cuenta</button>
       </div>
     </header>
@@ -46,7 +47,7 @@
     <div class="toolbar">
       <div class="group">
         <button id="btnUpload" class="btn">⬆ Subir pista</button>
-        <button id="btnGenerate" class="btn accent">✨ Generar con IA</button>
+        <button id="btnGenerate" class="btn accent">✨ Generar con IA <span id="iaQuota" class="quota-pill">3</span></button>
         <button id="btnRecordTop" class="btn">🎙 Grabar voz</button>
         <button id="btnAddTrack" class="btn ghost">＋ Pista</button>
       </div>
@@ -124,7 +125,9 @@
   <!-- ================= ACCOUNT MENU ================= -->
   <div class="account-menu hidden" id="accountMenu">
     <div class="am-head" id="amHead"></div>
+    <button id="amPremium">⭐ Mi plan</button>
     <button id="amProjects">📁 Mis proyectos</button>
+    <button id="amAdmin" class="hidden">🛠 Panel de administrador</button>
     <button id="amLogout">↪ Cerrar sesión</button>
   </div>
 
@@ -224,6 +227,59 @@
       <div class="rec-time" id="recTime">00:00</div>
       <p class="muted">La reproducción está activa. Habla cerca del micrófono.</p>
       <button class="btn danger wide" id="btnStopRecord">■ Detener grabación</button>
+    </div>
+  </div>
+
+  <!-- ================= PREMIUM MODAL ================= -->
+  <div class="modal-backdrop hidden" id="premiumModal">
+    <div class="modal premium-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Planes de AURA Studio</h2>
+      <p class="muted">Genera música con IA y desbloquea todo el estudio.</p>
+      <div class="plan-grid">
+        <div class="plan-card">
+          <h3>Gratis</h3>
+          <div class="price">S/ 0</div>
+          <ul>
+            <li>3 generaciones de IA al día</li>
+            <li>Editor multipista completo</li>
+            <li>Grabación de voz y mezcla</li>
+            <li>Exportación WAV</li>
+          </ul>
+          <div class="plan-status" id="freePlanStatus">Plan actual</div>
+        </div>
+        <div class="plan-card premium">
+          <div class="ribbon">RECOMENDADO</div>
+          <h3>Premium</h3>
+          <div class="price">S/ 19 <small>/ mes</small></div>
+          <ul>
+            <li>Generaciones de IA ilimitadas</li>
+            <li>Todos los estilos, BPM y tonalidades</li>
+            <li>Soporte prioritario</li>
+            <li>Acceso anticipado a funciones pro</li>
+          </ul>
+          <button class="btn accent wide" id="btnRequestPremium">Solicitar activación</button>
+          <div class="plan-status" id="premiumPlanStatus"></div>
+        </div>
+      </div>
+      <div id="supportMessages" class="support-messages"></div>
+      <p class="tiny muted">La activación la gestiona el administrador. En esta demo el pago se coordina fuera de la app.</p>
+    </div>
+  </div>
+
+  <!-- ================= ADMIN MODAL ================= -->
+  <div class="modal-backdrop hidden" id="adminModal">
+    <div class="modal admin-modal">
+      <button class="modal-close" data-close>×</button>
+      <h2>Panel de administrador</h2>
+      <p class="muted">Soporte, límites y planes de las cuentas guardadas en este navegador.</p>
+      <div class="admin-stats" id="adminStats"></div>
+      <div class="admin-toolbar">
+        <input id="adminSearch" type="text" placeholder="Buscar usuario por nombre o email…" />
+      </div>
+      <div id="adminRequests" class="admin-section"></div>
+      <div id="adminUsers" class="admin-users"></div>
+      <p class="tiny muted">Al ser una app sin servidor, las cuentas viven en este navegador. Un soporte multiusuario real necesitaría un backend.</p>
     </div>
   </div>
 

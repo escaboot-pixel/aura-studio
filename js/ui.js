@@ -171,6 +171,12 @@
   const STYLE_BPM = { trap: 140, reggaeton: 96, romantica: 78 };
 
   function openGenerate() {
+    const quota = Auth.getQuota();
+    if (quota.remaining <= 0) {
+      U.toast('Límite diario alcanzado: 3 generaciones gratis al día.', 'info');
+      openPremium();
+      return;
+    }
     openModal('#generateModal');
     $('#genBpm').value = STYLE_BPM[genStyle];
   }
@@ -202,6 +208,8 @@
         Editor.addClip(track.id, Editor.makeClip(buffer, {
           name: `${STYLE_LABEL[genStyle]} ${opts.bpm} BPM · ${opts.key}`,
         }));
+        Auth.registerGeneration();
+        onAuth();
         closeModal('#generateModal');
         U.toast('Base generada. ¡Ahora edítala a tu gusto!', 'success');
       } catch (err) {
@@ -486,7 +494,8 @@
     U.$$('#authModal .tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   }
 
-  function onAuth(user) {
+  function onAuth() {
+    const user = Auth.current;
     const btn = $('#btnAccount');
     if (user) {
       btn.textContent = user.name.split(' ')[0];
@@ -494,8 +503,33 @@
     } else {
       btn.textContent = 'Crear cuenta';
       btn.classList.remove('logged');
-      closeModal('#accountMenu');
     }
+
+    const badge = $('#planBadge');
+    if (badge) badge.classList.toggle('hidden', !(user && Auth.isPremium(user)));
+
+    const adminBtn = $('#amAdmin');
+    if (adminBtn) {
+      const admin = !!user && Auth.isAdmin(user);
+      adminBtn.classList.toggle('hidden', !admin);
+      if (admin) {
+        const n = Auth.pendingRequests().length;
+        adminBtn.textContent = n ? `🛠 Panel de administrador (${n})` : '🛠 Panel de administrador';
+      }
+    }
+    updateQuotaUI();
+  }
+
+  function updateQuotaUI() {
+    const pill = $('#iaQuota');
+    if (!pill) return;
+    const q = Auth.getQuota();
+    pill.textContent = q.premium ? '∞' : q.remaining;
+    pill.classList.toggle('premium', q.premium);
+    pill.classList.toggle('empty', !q.premium && q.remaining === 0);
+    pill.title = q.premium
+      ? 'Generaciones ilimitadas con Premium'
+      : `${q.remaining} de ${q.limit} generaciones gratis hoy`;
   }
 
   function onAccountClick(e) {
@@ -560,12 +594,211 @@
       openProjects();
     });
 
+    $('#amPremium').addEventListener('click', () => {
+      $('#accountMenu').classList.add('hidden');
+      openPremium();
+    });
+
+    $('#amAdmin').addEventListener('click', () => {
+      $('#accountMenu').classList.add('hidden');
+      openAdmin();
+    });
+
     document.addEventListener('click', (e) => {
       const menu = $('#accountMenu');
       if (!menu.classList.contains('hidden') && !menu.contains(e.target)) menu.classList.add('hidden');
     });
 
     onAuth(Auth.current);
+  }
+
+  /* =====================================================
+     Planes Premium y panel de administrador
+     ===================================================== */
+  function openPremium() {
+    closeModal('#adminModal');
+    renderPremium();
+    openModal('#premiumModal');
+  }
+
+  function renderPremium() {
+    const user = Auth.current;
+    const quota = Auth.getQuota();
+    const premium = !!user && Auth.isPremium(user);
+
+    $('#freePlanStatus').textContent = premium
+      ? 'Incluido en tu plan Premium'
+      : user
+        ? `Plan actual · ${quota.remaining}/${quota.limit} generaciones hoy`
+        : `Invitado · ${quota.remaining}/${quota.limit} generaciones hoy`;
+
+    $('#premiumPlanStatus').textContent = premium
+      ? `Activo${user.premiumUntil ? ' hasta ' + new Date(user.premiumUntil).toLocaleDateString('es') : ''}`
+      : 'No activo';
+
+    const btn = $('#btnRequestPremium');
+    if (!user) {
+      btn.textContent = 'Crear cuenta';
+      btn.disabled = false;
+      btn.dataset.mode = 'register';
+    } else if (premium) {
+      btn.textContent = '⭐ Ya eres Premium';
+      btn.disabled = true;
+      btn.dataset.mode = 'none';
+    } else if (user.requests.some((r) => r.status === 'pending')) {
+      btn.textContent = 'Solicitud pendiente…';
+      btn.disabled = true;
+      btn.dataset.mode = 'none';
+    } else {
+      btn.textContent = 'Solicitar activación';
+      btn.disabled = false;
+      btn.dataset.mode = 'request';
+    }
+
+    const notes = user ? user.notes || [] : [];
+    $('#supportMessages').innerHTML = notes.length
+      ? '<h3>Mensajes de soporte</h3>' + notes.slice().reverse().map((n) =>
+        `<div class="support-msg"><p>${U.esc(n.text)}</p><small>${U.fmtDate(n.at)}</small></div>`).join('')
+      : '';
+  }
+
+  function bindPremium() {
+    $('#btnRequestPremium').addEventListener('click', () => {
+      const btn = $('#btnRequestPremium');
+      if (btn.dataset.mode === 'register') {
+        closeModal('#premiumModal');
+        switchAuthTab('register');
+        openModal('#authModal');
+        return;
+      }
+      if (btn.dataset.mode !== 'request') return;
+      try {
+        Auth.requestPremium();
+        renderPremium();
+        U.toast('Solicitud enviada. El administrador la revisará.', 'success');
+      } catch (err) {
+        U.toast(err.message, 'error');
+      }
+    });
+  }
+
+  function openAdmin() {
+    if (!Auth.isAdmin()) {
+      U.toast('Solo el administrador puede acceder al panel.', 'error');
+      return;
+    }
+    closeModal('#premiumModal');
+    renderAdmin();
+    openModal('#adminModal');
+  }
+
+  function renderAdmin() {
+    const users = Auth.listUsers();
+    const pending = Auth.pendingRequests();
+    const today = Auth.todayKey();
+
+    $('#adminStats').innerHTML = `
+      <div class="stat"><b>${users.length}</b><span>Usuarios</span></div>
+      <div class="stat"><b>${users.filter((u) => Auth.isPremium(u)).length}</b><span>Premium</span></div>
+      <div class="stat"><b>${users.reduce((n, u) => n + (u.usage && u.usage.date === today ? u.usage.count : 0), 0)}</b><span>Generaciones hoy</span></div>
+      <div class="stat"><b>${pending.length}</b><span>Solicitudes</span></div>`;
+
+    $('#adminRequests').innerHTML = `
+      <h3>Solicitudes de Premium</h3>
+      ${pending.length ? pending.map((r) => `
+        <div class="admin-request">
+          <div>
+            <b>${U.esc(r.name)}</b>
+            <small>${U.esc(r.email)} · ${U.fmtDate(r.at)}</small>
+          </div>
+          <div class="req-actions">
+            <button class="btn accent" data-approve="${r.email}|${r.id}">Aprobar 30 días</button>
+            <button class="btn" data-reject="${r.email}|${r.id}">Rechazar</button>
+          </div>
+        </div>`).join('') : '<div class="empty-projects">No hay solicitudes pendientes.</div>'}`;
+
+    const search = ($('#adminSearch').value || '').trim().toLowerCase();
+    const filtered = users.filter((u) =>
+      !search || u.name.toLowerCase().includes(search) || u.email.toLowerCase().includes(search));
+
+    $('#adminUsers').innerHTML = `
+      <h3>Usuarios (${filtered.length})</h3>
+      ${filtered.length ? filtered.map((u) => {
+        const premium = Auth.isPremium(u);
+        const used = u.usage && u.usage.date === today ? u.usage.count : 0;
+        return `
+          <div class="admin-user">
+            <div class="au-main">
+              <div class="au-avatar">${U.esc((u.name || '?').charAt(0).toUpperCase())}</div>
+              <div class="au-info">
+                <b>${U.esc(u.name)}
+                  ${u.role === 'admin' ? '<span class="tag admin">ADMIN</span>' : ''}
+                  ${premium ? '<span class="tag premium">PREMIUM</span>' : ''}
+                </b>
+                <small>${U.esc(u.email)} · alta ${U.fmtDate(u.created)}</small>
+                <small>${used} generación(es) hoy${premium && u.premiumUntil ? ' · premium hasta ' + new Date(u.premiumUntil).toLocaleDateString('es') : ''}</small>
+              </div>
+            </div>
+            <div class="au-actions">
+              <button class="btn${premium ? '' : ' accent'}" data-premium="${u.email}" data-days="${premium ? 0 : 30}">${premium ? 'Quitar Premium' : '+30 días Premium'}</button>
+              <button class="btn" data-reset="${u.email}">Reiniciar límite</button>
+              <button class="btn" data-note="${u.email}">Mensaje de soporte</button>
+              <button class="btn danger" data-del="${u.email}">Eliminar</button>
+            </div>
+          </div>`;
+      }).join('') : '<div class="empty-projects">Sin resultados.</div>'}`;
+  }
+
+  function bindAdmin() {
+    $('#adminSearch').addEventListener('input', renderAdmin);
+
+    $('#adminUsers').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const d = btn.dataset;
+      try {
+        if (d.premium) {
+          const days = Number(d.days);
+          Auth.setPremium(d.premium, days);
+          U.toast(days > 0 ? 'Premium activado por 30 días.' : 'Premium retirado.', 'success');
+        } else if (d.reset) {
+          Auth.resetUsage(d.reset);
+          U.toast('Límite diario reiniciado.', 'success');
+        } else if (d.note) {
+          const text = prompt(`Mensaje de soporte para ${d.note}:`);
+          if (text && text.trim()) {
+            Auth.addNote(d.note, text.trim());
+            U.toast('Mensaje enviado al usuario.', 'success');
+          }
+        } else if (d.del) {
+          if (!confirm(`¿Eliminar la cuenta ${d.del}?`)) return;
+          Auth.deleteUser(d.del);
+          U.toast('Cuenta eliminada.', 'info');
+          if (!Auth.isAdmin()) closeModal('#adminModal');
+        }
+        renderAdmin();
+        onAuth();
+      } catch (err) {
+        U.toast(err.message, 'error');
+      }
+    });
+
+    $('#adminRequests').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const raw = btn.dataset.approve || btn.dataset.reject || '';
+      const [email, id] = raw.split('|');
+      if (!email || !id) return;
+      try {
+        const approve = !!btn.dataset.approve;
+        Auth.resolveRequest(email, id, approve);
+        U.toast(approve ? 'Premium aprobado por 30 días.' : 'Solicitud rechazada.', 'success');
+        renderAdmin();
+        onAuth();
+      } catch (err) {
+        U.toast(err.message, 'error');
+      }
+    });
   }
 
   /* =====================================================
@@ -678,6 +911,8 @@
     bindGenerator();
     bindExport();
     bindAuth();
+    bindPremium();
+    bindAdmin();
     renderInspector();
     updateStatus();
     updateTimecode(0);
