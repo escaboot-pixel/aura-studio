@@ -1,7 +1,8 @@
 # AURA Studio 🎛️
 
 Estación de producción y edición musical en el navegador, inspirada en la experiencia de un DAW
-profesional tipo Adobe Audition. Funciona 100 % en el cliente: tu audio no se sube a ningún servidor.
+profesional tipo Adobe Audition, con un **modo Crear canciones** al estilo Suno. Funciona 100 % en el
+cliente: tu audio no se sube a ningún servidor.
 
 ## Demo en vivo
 
@@ -9,6 +10,19 @@ profesional tipo Adobe Audition. Funciona 100 % en el cliente: tu audio no se su
 
 ## Funciones
 
+- **Modo Crear canciones (estilo Suno)**: pulsa **✨ Crear** en la barra superior, describe tu idea o escribe la
+  letra, elige estilo (Auto, Trap, Reggaetón, Romántica, Pop, Rock, Synthwave, Lo-Fi, Cumbia, Electrónica o
+  Hip-Hop), duración (30 s a 2 min), BPM/tonalidad/escala opcionales y tipo de voz. AURA escribe la letra si la
+  dejas vacía, compone arreglos, sintetiza batería, bajo, acordes, melodía y voz, masteriza, crea una portada
+  procedural y guarda la canción en la **biblioteca** para reproducirla, descargar su **WAV 16 bits** u
+  **abrirla en el Estudio** como pista editable.
+  - **Voz IA**: corista sintético local por filtros de formantes vocales (estilizado; no es una voz humana real).
+  - **Mi voz**: graba tu voz con el micrófono o sube un audio corto; se guarda como perfil en tu navegador y se
+    usa como instrumento principal (vocal chops reales de tu muestra, afinados a la melodía). No se clona tu voz
+    para cantar letras ni se envía a ningún servidor.
+  - **Dúo** (Mi voz + corista sintético) o **Instrumental**.
+  - La biblioteca y los perfiles de voz se guardan en IndexedDB (`aura-studio-songs` y `aura-studio-voices`);
+    las canciones nuevas se reproducen al terminar y sobreviven a la recarga de la página.
 - **Editor multipista** con línea de tiempo virtualizada (solo dibuja el tramo visible, aunque el proyecto dure horas),
   regla de tiempo, zoom, ajuste a rejilla configurable (compás, tiempo, ½ tiempo, ¼ de tiempo) y cursor reproducible.
 - **Subir pistas** de audio (WAV, MP3, OGG, M4A… lo que soporte tu navegador) con selección múltiple o arrastrando
@@ -36,7 +50,7 @@ profesional tipo Adobe Audition. Funciona 100 % en el cliente: tu audio no se su
   ya guardados, aviso antes de cerrar con cambios sin guardar, **respaldo/importación `.aura`** y petición de
   almacenamiento persistente al navegador.
 - **Mis proyectos** separados por cuenta (o invitado), con confirmación antes de eliminar.
-- **Planes y administrador**: 3 generaciones de bases gratis al día, plan **Premium** ilimitado por **S/ 10 al año**
+- **Planes y administrador**: 3 canciones o bases gratis al día, plan **Premium** ilimitado por **S/ 10 al año**
   y panel de administrador para dar/quitar Premium, reiniciar límites, gestionar solicitudes y enviar mensajes de
   soporte. Todo es una **demostración local**: no hay pasarela de pago ni servidor.
 - **PWA**: instalable y utilizable sin conexión tras la primera visita (service worker + caché offline).
@@ -51,7 +65,7 @@ profesional tipo Adobe Audition. Funciona 100 % en el cliente: tu audio no se su
 
 ## Roles
 
-- **Usuario**: 3 generaciones gratis al día y puede solicitar el Premium anual.
+- **Usuario**: 3 canciones o bases gratis al día y puede solicitar el Premium anual.
 - **Administrador**: gestiona planes, límites, solicitudes y mensajes de soporte.
 - **Super administrador**: todo lo anterior más nombrar/retirar administradores y reiniciar límites globales.
 
@@ -121,9 +135,11 @@ js/generator.js         Motor de síntesis de bases (Web Audio offline)
 js/autotune-core.js     Núcleo de afinación (detección de tono + pitch-shift por granos)
 js/autotune-worker.js   Web Worker que ejecuta el autotune fuera del hilo principal
 js/autotune.js          Fachada del autotune (Worker con respaldo en hilo principal y cancelación)
+js/songgen.js           Motor del modo Crear: letras, arreglos, síntesis, voz IA/formantes, mi voz, portadas
+js/song-studio.js       Interfaz del modo Crear: compositor, biblioteca, perfiles de voz y reproductor
 js/engine.js            Reproducción, mezcla en vivo, vúmetros, exportación y grabación
 js/editor.js            Estado del proyecto, lienzo virtualizado, clips, edición y atajos
-js/ui.js                Conexión de la interfaz, modales, cuentas, proyectos y respaldos
+js/ui.js                Conexión de la interfaz, modales, cuentas, proyectos, respaldos y cambio de modo
 ```
 
 ## Notas y limitaciones
@@ -131,7 +147,17 @@ js/ui.js                Conexión de la interfaz, modales, cuentas, proyectos y 
 - Cuentas y proyectos se guardan **en este navegador** (localStorage / IndexedDB). No hay nube ni sincronización.
   Exporta un respaldo `.aura` desde «Mis proyectos» si quieres conservarlos.
 - El plan Premium y el panel de administrador son una **demo local**: no se cobra ni se verifica ningún pago.
-- La «IA» generadora usa algoritmos de síntesis y patrones locales; no requiere conexión.
+- La «IA» generadora y el modo Crear usan algoritmos de composición, síntesis y procesado locales; no hay backend,
+  modelos descargados ni conexión necesaria. Las letras y los arreglos son plantillas generativas, no un modelo de
+  lenguaje.
+- **«Voz IA»** es un corista sintético por formantes vocales: suena estilizado y robótico a propósito, no pretende
+  pasar por una voz humana real. **«Mi voz»** usa tu grabación real como muestra granular afinada a la melodía
+  (no hace clonación de timbre ni canta letras nuevas); funciona mejor con una grabación limpia de 5–15 s, sin
+  música de fondo.
+- Las canciones de la biblioteca (WAV 16 bits, portada JPEG, letra y metadatos) y los perfiles de voz viven solo en
+  IndexedDB de este navegador; si borras los datos del sitio o usas otro dispositivo, desaparecen. El WAV de una
+  canción de 2 min ocupa ~21 MB, así que el navegador puede quedarse sin cuota de almacenamiento.
+- La cuota diaria gratuita (3/día) es compartida entre las canciones del modo Crear y las bases de «Generar base».
 - El autotune es una corrección de tono aproximada por clip (no edición nota a nota); en pasajes con mucho ruido
   o varias voces a la vez puede fallar la detección. Aun así, el resultado se puede deshacer.
 - La exportación es WAV (16/24/32 bits float); no se exporta MP3/Ogg desde la app.

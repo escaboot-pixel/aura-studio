@@ -1051,6 +1051,8 @@ window.Editor = (() => {
     const key = (e.key || '').toLowerCase();
     // Con un diálogo abierto, los atajos del editor no deben actuar sobre el proyecto
     if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+    // En el modo Crear los atajos del editor no deben actuar sobre el proyecto oculto
+    if (document.querySelector('.app.create-mode')) return;
 
     // Guardar funciona también mientras se escribe en un campo
     if (mod && key === 's') {

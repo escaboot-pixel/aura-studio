@@ -1,7 +1,7 @@
 {
-  "name": "AURA Studio · Producción musical en tu navegador",
+  "name": "AURA Studio · Crea canciones y produce música en tu navegador",
   "short_name": "AURA Studio",
-  "description": "Editor multipista, generador de bases, grabación de voz, autotune y exportación WAV. Todo funciona en tu navegador sin subir tu audio a ningún servidor.",
+  "description": "Crea canciones con IA local desde una idea o letra, con voz sintética o usando tu propia voz. Editor multipista, autotune y exportación WAV. Todo funciona en tu navegador sin subir tu audio a ningún servidor.",
   "lang": "es",
   "dir": "ltr",
   "start_url": "./",

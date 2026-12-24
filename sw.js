@@ -4,21 +4,23 @@
    los recursos locales; navegación con red primero y respaldo en caché.
    Sube el número de VERSION al cambiar archivos para invalidar la caché.
    ========================================================= */
-const VERSION = 'v3';
+const VERSION = 'v5';
 const CACHE = `aura-studio-${VERSION}`;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=2',
-  './js/util.js?v=2',
-  './js/autotune-core.js?v=2',
+  './css/style.css?v=4',
+  './js/util.js?v=4',
+  './js/autotune-core.js?v=4',
   './js/autotune-worker.js',
-  './js/auth.js?v=2',
-  './js/generator.js?v=2',
-  './js/autotune.js?v=2',
-  './js/engine.js?v=2',
-  './js/editor.js?v=2',
-  './js/ui.js?v=2',
+  './js/auth.js?v=4',
+  './js/generator.js?v=4',
+  './js/autotune.js?v=4',
+  './js/engine.js?v=4',
+  './js/editor.js?v=4',
+  './js/songgen.js?v=4',
+  './js/song-studio.js?v=4',
+  './js/ui.js?v=4',
   './manifest.webmanifest',
   './assets/icon.svg',
   './assets/icon-192.png',

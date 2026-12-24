@@ -20,6 +20,7 @@
   let autosaveTimer = 0;
   let meterRaf = 0;
   let persisted = false;
+  let appMode = 'studio';
 
   /* =====================================================
      Modales (foco, Escape y trampa de tabulación)
@@ -192,6 +193,7 @@
   }
 
   function togglePlay() {
+    if (appMode === 'create') return;
     if (Engine.isPlaying()) {
       Engine.stop();
       return;
@@ -840,6 +842,7 @@
   }
 
   function updateQuotaUI() {
+    if (window.SongStudio && SongStudio.refreshQuota) SongStudio.refreshQuota();
     const pill = $('#iaQuota');
     if (!pill) return;
     const q = Auth.getQuota();
@@ -1456,6 +1459,76 @@
   }
 
   /* =====================================================
+     Modo Crear (Song Studio)
+     ===================================================== */
+  function setAppMode(mode) {
+    const next = mode === 'create' ? 'create' : 'studio';
+    if (next === appMode) return;
+    appMode = next;
+    const app = $('.app');
+    if (app) app.classList.toggle('create-mode', appMode === 'create');
+    const view = $('#createView');
+    if (view) view.classList.toggle('hidden', appMode !== 'create');
+    const btn = $('#btnModeCreate');
+    if (btn) {
+      btn.textContent = appMode === 'create' ? '🎚 Estudio' : '✨ Crear';
+      btn.title = appMode === 'create' ? 'Volver al editor multipista' : 'Crear canciones con IA local';
+      btn.setAttribute('aria-pressed', String(appMode === 'create'));
+    }
+    if (appMode === 'create') {
+      if (Engine.isPlaying()) Engine.stop();
+      if (rec) stopRecording();
+      if (window.SongStudio) SongStudio.open();
+      const scroll = view && view.querySelector('.create-scroll');
+      if (scroll) scroll.scrollTop = 0;
+    } else {
+      if (window.SongStudio) SongStudio.leave();
+      updateStatus();
+      Editor.redraw();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  async function openSongInStudio(song, buffer) {
+    if (!song || !buffer) return;
+    try {
+      if (hasAudio()) await saveProject(true);
+    } catch { /* si no se pudo guardar, seguimos abriendo la canción */ }
+    Editor.newProject();
+    Editor.projectName = String(song.title || 'Canción').slice(0, 60);
+    Editor.bpm = U.clamp(Number(song.bpm) || 120, 40, 220);
+    const track = Editor.addTrack({ name: `Canción · ${Editor.projectName}`.slice(0, 42), color: '#ff8a3d' });
+    const clip = Editor.makeClip(buffer, {
+      name: `${Editor.projectName} · ${song.styleLabel || ''}`.trim(),
+      duration: buffer.duration,
+    });
+    Editor.addClip(track.id, clip);
+    Editor.select(track.id, clip.id);
+    Editor.setPlayhead(0);
+    syncProjectControls();
+    Editor.render();
+    Editor.redraw();
+    updateStatus();
+    renderInspector();
+    markDirty();
+    setSaveState('sin guardar');
+    setAppMode('studio');
+    U.toast(`«${Editor.projectName}» abierta en el Estudio. Ya puedes editarla y mezclarla.`, 'success', 4200);
+  }
+
+  function bindMode() {
+    const btn = $('#btnModeCreate');
+    if (btn) btn.addEventListener('click', () => setAppMode(appMode === 'create' ? 'studio' : 'create'));
+    if (window.SongStudio) {
+      SongStudio.init({
+        onOpenSong: openSongInStudio,
+        onPremium: openPremium,
+        onAuthChanged: () => onAuth(Auth.current),
+      });
+    }
+  }
+
+  /* =====================================================
      Init
      ===================================================== */
   function bindEditor() {
@@ -1499,6 +1572,7 @@
     bindPremium();
     bindAdmin();
     bindProjects();
+    bindMode();
     renderInspector();
     updateStatus();
     updateTimecode(0);
@@ -1523,7 +1597,7 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    U.toast('Bienvenido a AURA Studio. Sube una pista o genera una base para empezar.', 'info', 4200);
+    U.toast('Bienvenido a AURA Studio. Sube una pista, genera una base o pulsa ✨ Crear para hacer una canción.', 'info', 4200);
   }
 
   init();

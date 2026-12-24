@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AURA Studio · Producción musical en tu navegador</title>
-  <meta name="description" content="AURA Studio: estación de producción musical en tu navegador. Edita pistas, genera bases, graba voz, aplica autotune y exporta tu mezcla sin subir tu audio a ningún servidor." />
+  <title>AURA Studio · Crea canciones y produce música en tu navegador</title>
+  <meta name="description" content="AURA Studio: crea canciones completas desde una idea o letra con IA local, con voz sintética o usando tu propia voz grabada. Editor multipista, autotune, portadas y exportación WAV en tu navegador, sin subir tu audio a ningún servidor." />
   <meta name="theme-color" content="#0d0e11" />
   <meta name="color-scheme" content="dark" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="AURA Studio · Producción musical en tu navegador" />
-  <meta property="og:description" content="Editor multipista, generador de bases, grabación de voz, autotune y exportación WAV. Todo en tu navegador." />
+  <meta property="og:title" content="AURA Studio · Crea canciones con IA local" />
+  <meta property="og:description" content="Describe una idea, elige estilo y voz, y obtén una canción con portada lista para escuchar o descargar. Voz IA local o tu propia voz. Todo en tu navegador." />
   <meta property="og:url" content="https://escaboot-pixel.github.io/aura-studio/" />
   <meta property="og:image" content="https://escaboot-pixel.github.io/aura-studio/assets/og-cover.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="apple-touch-icon" href="assets/icon.svg" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="css/style.css?v=2" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
   <div class="app">
@@ -55,10 +55,11 @@
       </div>
 
       <div class="top-actions">
-        <button id="btnNew" class="btn ghost" title="Nuevo proyecto">Nuevo</button>
-        <button id="btnOpen" class="btn ghost" title="Abrir proyecto guardado">Abrir</button>
-        <button id="btnSave" class="btn ghost" title="Guardar proyecto (Ctrl+S)">Guardar</button>
-        <button id="btnExport" class="btn ghost" title="Exportar mezcla WAV">Exportar</button>
+        <button id="btnModeCreate" class="btn accent" title="Crear canciones con IA local" aria-pressed="false">✨ Crear</button>
+        <button id="btnNew" class="btn ghost studio-only" title="Nuevo proyecto">Nuevo</button>
+        <button id="btnOpen" class="btn ghost studio-only" title="Abrir proyecto guardado">Abrir</button>
+        <button id="btnSave" class="btn ghost studio-only" title="Guardar proyecto (Ctrl+S)">Guardar</button>
+        <button id="btnExport" class="btn ghost studio-only" title="Exportar mezcla WAV">Exportar</button>
         <span id="planBadge" class="plan-badge hidden">⭐ PREMIUM</span>
         <button id="btnAccount" class="btn account">Crear cuenta</button>
       </div>
@@ -125,7 +126,7 @@
         <div class="empty-hint" id="emptyHint">
           <div class="eh-icon" aria-hidden="true">🎛️</div>
           <b>Tu estudio está listo</b>
-          <span>Sube una pista de audio o genera una base para empezar a producir.</span>
+          <span>Sube una pista, genera una base o pulsa ✨ Crear para hacer una canción.</span>
           <div class="eh-actions">
             <button class="btn" id="ehUpload" type="button">⬆ Subir pista</button>
             <button class="btn accent" id="ehGenerate" type="button">✨ Generar base</button>
@@ -303,13 +304,13 @@
     <div class="modal premium-modal" role="dialog" aria-modal="true" aria-labelledby="premiumTitle">
       <button class="modal-close" data-close aria-label="Cerrar">×</button>
       <h2 id="premiumTitle">Planes de AURA Studio</h2>
-      <p class="muted">Genera bases sin límite y desbloquea todo el estudio.</p>
+      <p class="muted">Crea canciones y bases sin límite y desbloquea todo el estudio.</p>
       <div class="plan-grid">
         <div class="plan-card">
           <h3>Gratis</h3>
           <div class="price">S/ 0</div>
           <ul>
-            <li>3 generaciones de base al día</li>
+            <li>3 canciones o bases al día</li>
             <li>Editor multipista completo</li>
             <li>Grabación de voz y mezcla</li>
             <li>Exportación WAV</li>
@@ -321,7 +322,7 @@
           <h3>Premium</h3>
           <div class="price">S/ 10 <small>/ año</small></div>
           <ul>
-            <li>Generaciones de base ilimitadas</li>
+            <li>Canciones y bases ilimitadas</li>
             <li>Todo el año por S/ 10</li>
             <li>Todos los estilos, BPM y tonalidades</li>
             <li>Soporte prioritario</li>
@@ -388,13 +389,15 @@
   <input type="file" id="fileInput" accept="audio/*" multiple hidden />
   <input type="file" id="importProjectInput" accept=".aura,application/json" hidden />
 
-  <script src="js/util.js?v=2"></script>
-  <script src="js/autotune-core.js?v=2"></script>
-  <script src="js/auth.js?v=2"></script>
-  <script src="js/generator.js?v=2"></script>
-  <script src="js/autotune.js?v=2"></script>
-  <script src="js/engine.js?v=2"></script>
-  <script src="js/editor.js?v=2"></script>
-  <script src="js/ui.js?v=2"></script>
+  <script src="js/util.js?v=4"></script>
+  <script src="js/autotune-core.js?v=4"></script>
+  <script src="js/auth.js?v=4"></script>
+  <script src="js/generator.js?v=4"></script>
+  <script src="js/autotune.js?v=4"></script>
+  <script src="js/engine.js?v=4"></script>
+  <script src="js/editor.js?v=4"></script>
+  <script src="js/songgen.js?v=4"></script>
+  <script src="js/song-studio.js?v=4"></script>
+  <script src="js/ui.js?v=4"></script>
 </body>
 </html>
